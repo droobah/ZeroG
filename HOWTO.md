@@ -2,6 +2,8 @@
 
 Say you want StarPilot to play a sad trombone every time you engage. I'm probably not putting that in StarPilot. You can put it in ZeroG.
 
+Using an AI agent? [Point it here](ZEROG_AGENT.md) and tell it what you want to build.
+
 ## Start with one sound
 
 1. Fork [this repo](https://github.com/firestar5683/ZeroG) and clone **your fork**. Leave the repo name as `ZeroG` if you want people to add it with just your username.
@@ -53,7 +55,7 @@ For the next change, bump `version` to `1.0.1`, add a sentence in `notes` saying
 ## What else can I put in files/?
 
 - **A theme.** Copy [theme.json](modules/crayon-catastrophe/files/theme.json). Try changing the text color first. Colors are `#RRGGBBAA`. The last two digits are opacity. Check both `compact` and `large`. If you want a sticker, add a transparent 768 × 256 RGBA PNG named `sticker.png` next to it.
-- **A car for the vehicle picker.** See [the Intrepid](modules/dodge-intrepid/files/vehicle.json). Use the make, model, year and `"mode": "dashcam"`. Select it in Vehicle Settings and restart. That registers the car for manual selection only. It doesn't add steering, cruise or automatic detection.
+- **A car for the vehicle picker.** Create `vehicle.json` with `{"make":"Example","model":"Demo","year":2003,"mode":"dashcam"}`. Select it in Vehicle Settings and restart. That registers the car for manual selection only. It doesn't add steering, cruise or automatic detection.
 - **Pictures.** Put a JPG or PNG in `files/pictures/` and add `"pictures": ["pictures/my-car.jpg"]` to `module.json`. You can also use `["sticker.png"]` like I did. Keep each preview under 1 MiB.
 - **A vehicle restriction.** Set `"vehicles"` to a list of exact StarPilot platform IDs. Leave it out if the module works on everything. Don't use the marketing name here.
 
@@ -70,4 +72,10 @@ python3 openpilot/starpilot/galaxy/zerog_source.py compose HEAD^ ../ZeroG/module
 
 The exporter mirrors your changed files under `files/`, records deletions and saves the exact StarPilot base in `module.json`. Read the patch. Fill in what the port does, which cars you've actually tested and what still doesn't work. Then rebuild your catalog like you did for the sound.
 
-Galaxy lists source packages for review. It won't run code from a repo or flash a Panda binary. If StarPilot changes the same Honda file you did, check the diff before updating your port. If only the built firmware changed, rebuild and test against the new tree. A clean merge doesn't tell you whether the car works.
+[The Intrepid](modules/dodge-intrepid) is a working example of a native port. Look in `files/opendbc_repo/opendbc/car/`. It registers its own platform and loads a vehicle interface. It still only runs in Dashcam Mode.
+
+An unlisted port shows up for source review. To get it into Browse for everybody, send me the repo, branch, version, platform IDs and what you tested. I have to approve that particular package and build. Other stuff in your repo stays out of the default list.
+
+**Rebuild Panda** compiles the StarPilot Panda application on the comma and checks the port. It keeps the firmware that shipped with StarPilot. If you need a new Panda safety mode, that needs its own review and matching release.
+
+If the port won't start, use **Safe Mode** on the error screen. The [testing wiki](https://wiki.firestar.link/testing/usage/zerog/) covers installation and recovery.
