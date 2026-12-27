@@ -1,0 +1,72 @@
+{
+  "format": 1,
+  "name": "Firestar’s Workshop",
+  "modules": [
+    {
+      "id": "crayon-catastrophe",
+      "name": "Crayon Catastrophe",
+      "version": "1.0.0",
+      "author": "firestar5683",
+      "description": "A three-eyed sun, a rainbow road and a sad trombone every time you engage.",
+      "notes": "Neon candy colors and a sticker parade for both screen sizes. Only the engage chime changes.",
+      "pictures": [
+        "sticker.png"
+      ],
+      "files": [
+        {
+          "path": "engage.wav",
+          "size": 201678,
+          "sha256": "c694db96d5908dd46c9328c07023399e8fa4554c3ea232f5799b05792f7f1f63"
+        },
+        {
+          "path": "sticker.png",
+          "size": 481994,
+          "sha256": "e978e66aadd38e7097efbe12709d7f98f580aa5bb116666a924b19ecb526a51b"
+        },
+        {
+          "path": "theme.json",
+          "size": 992,
+          "sha256": "837b0ac9e50a955ec69ade5e0cd9c316e8a35c48c82101c3c3a7009e582f32b4"
+        }
+      ]
+    },
+    {
+      "id": "dodge-intrepid",
+      "name": "Dodge Intrepid Port",
+      "author": "firestar5683",
+      "version": "0.3.0",
+      "description": "2003 Dodge Intrepid · LH platform. Adds a manual vehicle profile for the SE, ES and SXT. Dashcam Mode only.",
+      "notes": "Demo port. Select Dodge Intrepid 2003 in Vehicle Settings and restart. No automatic identification, steering, cruise or Panda firmware changes. Return to Auto before removing.",
+      "pictures": [
+        "pictures/intrepid.jpg"
+      ],
+      "files": [
+        {
+          "path": "pictures/intrepid.jpg",
+          "size": 74111,
+          "sha256": "14bc7266787cd8908631612e4229515e6c944ca4e666358e8053b0f6c591a17f"
+        },
+        {
+          "path": "vehicle.json",
+          "size": 82,
+          "sha256": "61dc082973a6e25be313cc982f8a68927a7a8fdaed95c861ac20194380c1b4a6"
+        }
+      ]
+    },
+    {
+      "id": "sad-trombone",
+      "name": "Sad Trombone",
+      "version": "1.0.0",
+      "author": "firestar5683",
+      "description": "Keep your current theme. Add one profoundly disappointed trombone.",
+      "notes": "Includes the same engage sound as Crayon Catastrophe. Use one at a time.",
+      "files": [
+        {
+          "path": "engage.wav",
+          "size": 201678,
+          "sha256": "c694db96d5908dd46c9328c07023399e8fa4554c3ea232f5799b05792f7f1f63"
+        }
+      ]
+    }
+  ]
+}

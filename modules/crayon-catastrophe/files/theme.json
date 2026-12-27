@@ -1,0 +1,21 @@
+{
+  "palette": {"cardFill": "#9C0078F0", "cardBorder": "#72FFF4FF", "text": "#FFFF70FF"},
+  "roadColors": {
+    "large": {"pathMode": "rainbow", "laneLines": "#FF61F5FF", "pathEdge": "#73FFF2FF"},
+    "compact": {"pathMode": "rainbow", "laneLines": "#FF61F5FF", "pathEdge": "#73FFF2FF"}
+  },
+  "widgetColors": {
+    "large": {
+      "cruise_limits": {"cardFill": "#9B0062F8", "cardBorder": "#31FFFAFF", "text": "#FCFF72FF"},
+      "current_speed": {"text": "#FAFF60FF"},
+      "steering_wheel": {"cardFill": "#6E17ABC2", "cardBorder": "#FF54CFFF"},
+      "weather": {"cardFill": "#55118FFF", "cardBorder": "#FFFF00FF", "text": "#42FFFFFF"}
+    },
+    "compact": {
+      "max_speed": {"text": "#FDFF50FF"},
+      "following_distance": {"cardFill": "#BE0072E3", "cardBorder": "#39F1FFFF", "text": "#FFFF94FF"},
+      "model_confidence": {"cardFill": "#530B9BCC", "cardBorder": "#93FF20FF"},
+      "weather": {"cardFill": "#55118FFF", "cardBorder": "#FFFF00FF", "text": "#42FFFFFF"}
+    }
+  }
+}

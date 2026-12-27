@@ -1,0 +1,9 @@
+{
+  "id": "dodge-intrepid",
+  "name": "Dodge Intrepid Port",
+  "author": "firestar5683",
+  "version": "0.3.0",
+  "description": "2003 Dodge Intrepid · LH platform. Adds a manual vehicle profile for the SE, ES and SXT. Dashcam Mode only.",
+  "notes": "Demo port. Select Dodge Intrepid 2003 in Vehicle Settings and restart. No automatic identification, steering, cruise or Panda firmware changes. Return to Auto before removing.",
+  "pictures": ["pictures/intrepid.jpg"]
+}
