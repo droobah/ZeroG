@@ -23,6 +23,12 @@ A minimal manifest looks like this.
 
 Use printable text, unique keys and three numeric version components. Keep names and authors within 96 characters, descriptions within 600 and notes within 1200. Bump the version for each change. Optional `vehicles` is an array of exact detected platform IDs. Omit it for a new port that hasn't registered yet. Optional `pictures` lists relative paths under `files/pictures/` as `["pictures/example.jpg"]` or the theme's `["sticker.png"]`. Use PNG/JPG, at most six previews, 1 MiB and three megapixels per image, 6 MiB total for the catalog.
 
+## Release channels and links
+
+- Each source is keyed by host, project and branch. Publish one version per ID per branch. Keep stable releases on the regular branch and use a separate `beta` branch for simultaneous versions. Never push or create a branch without authorization.
+- Optional `channel` accepts only `"stable"` or `"beta"`. An exact `beta` branch or a version suffix such as `-beta.1` implies beta and cannot be marked stable. Optional `experimental` must be a JSON boolean and is independent of the channel. Describe concrete limitations and how to revert them in `notes`. Never pre-confirm warnings.
+- Regenerate the catalog on each branch. Verify **Show betas**, warnings, owner confirmation and **Share package** with an isolated Galaxy session. Paste the generated public URL into **Add source** and confirm the exact module opens without installing. Never share a device URL or login state. Send a new link if the published branch moves.
+
 ## Choose a payload
 
 - Sound uses only `engage.wav`, mono 48 kHz 16-bit PCM, 1–144000 frames. Preserve the other alerts.
