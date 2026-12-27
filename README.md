@@ -1,22 +1,15 @@
 # Firestar’s Workshop
 
-In StarPilot Galaxy, open **ZeroG → Sources** and enter **firestar5683/main** under GitHub. Pick a package and install it while parked.
+This is the example repo that comes with ZeroG. If you removed it, go to **Galaxy → ZeroG → Sources**, pick **GitHub** and enter `firestar5683/main`.
 
-| Package | What changes |
+[**Make your own module**](HOWTO.md)
+
+| Module | What you're getting |
 | --- | --- |
-| [Crayon Catastrophe](modules/crayon-catastrophe) | A neon onroad palette, a sticker parade, a rainbow road and a sad trombone on engage. |
-| [Dodge Intrepid Port](modules/dodge-intrepid) | A selectable 2003 Dodge Intrepid demo. Choose it in Vehicle Settings and restart for Dashcam Mode only. Return to Auto before removing. No control support. |
-| [Sad Trombone](modules/sad-trombone) | Just the engage sound. Disable Crayon Catastrophe before enabling this one. |
+| [Crayon Catastrophe](modules/crayon-catastrophe) | I gave a three-eyed sun a box of crayons and let it redo the onroad screen. That's it. Your sounds stay the same. |
+| [Sad Trombone](modules/sad-trombone) | Plays a sad trombone when you engage. Works with or without Crayon Catastrophe. |
+| [Dodge Intrepid Port](modules/dodge-intrepid) | Adds a 2003 Dodge Intrepid to the vehicle list. Yes, you can select it. No, it won't drive a Dodge Intrepid. Dashcam Mode only. Switch back to Auto before removing it. |
 
 ![Crayon Catastrophe](modules/crayon-catastrophe/files/sticker.png)
 
-## Publish your own source
-
-1. Copy a module directory into your own public ZeroG repo. Match the folder name to its unique lowercase ID.
-2. Edit the metadata and files. Bump the version whenever you change a published package.
-3. Change the catalog name in `catalog.py`, run `python3 catalog.py`, and commit the resulting `zerog.json` with the module files.
-4. Share `username/branch`, `owner/repo@branch`, or the HTTPS repository URL.
-
-Themes use StarPilot palette and road/widget colors. Optional stickers are transparent 768 × 256 RGBA PNGs. Engage audio is mono 48 kHz PCM16 WAV up to three seconds. Vehicle registrations are manual dashcam profiles. ZeroG checks the size and SHA-256 of each installed file and pins downloads to a specific repository commit.
-
-The artwork, car illustration and trombone are generated assets. The Intrepid demo does not claim vehicle compatibility.
+The sticker, car illustration and trombone were generated for these examples.

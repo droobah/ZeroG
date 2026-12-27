@@ -1,9 +1,11 @@
 {
   "id": "crayon-catastrophe",
   "name": "Crayon Catastrophe",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "firestar5683",
-  "description": "A three-eyed sun, a rainbow road and a sad trombone every time you engage.",
-  "notes": "Neon candy colors and a sticker parade for both screen sizes. Only the engage chime changes.",
-  "pictures": ["sticker.png"]
+  "description": "A three-eyed sun, a rainbow road and absolutely no adult supervision.",
+  "notes": "Colors and stickers only. Want the sad trombone too? Install it separately.",
+  "pictures": [
+    "sticker.png"
+  ]
 }

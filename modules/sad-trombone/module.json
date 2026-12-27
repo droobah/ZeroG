@@ -1,8 +1,8 @@
 {
   "id": "sad-trombone",
   "name": "Sad Trombone",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "firestar5683",
   "description": "Keep your current theme. Add one profoundly disappointed trombone.",
-  "notes": "Includes the same engage sound as Crayon Catastrophe. Use one at a time."
+  "notes": "Replaces the engage chime. All other sounds stay the same."
 }

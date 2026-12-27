@@ -5,19 +5,14 @@
     {
       "id": "crayon-catastrophe",
       "name": "Crayon Catastrophe",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "firestar5683",
-      "description": "A three-eyed sun, a rainbow road and a sad trombone every time you engage.",
-      "notes": "Neon candy colors and a sticker parade for both screen sizes. Only the engage chime changes.",
+      "description": "A three-eyed sun, a rainbow road and absolutely no adult supervision.",
+      "notes": "Colors and stickers only. Want the sad trombone too? Install it separately.",
       "pictures": [
         "sticker.png"
       ],
       "files": [
-        {
-          "path": "engage.wav",
-          "size": 201678,
-          "sha256": "c694db96d5908dd46c9328c07023399e8fa4554c3ea232f5799b05792f7f1f63"
-        },
         {
           "path": "sticker.png",
           "size": 481994,
@@ -56,10 +51,10 @@
     {
       "id": "sad-trombone",
       "name": "Sad Trombone",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "firestar5683",
       "description": "Keep your current theme. Add one profoundly disappointed trombone.",
-      "notes": "Includes the same engage sound as Crayon Catastrophe. Use one at a time.",
+      "notes": "Replaces the engage chime. All other sounds stay the same.",
       "files": [
         {
           "path": "engage.wav",
