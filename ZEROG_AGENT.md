@@ -59,6 +59,12 @@ Fill in the exported metadata. Identify changed files, exact cars and trims, sto
 - For application startup, include the full UTF-8 `panda/board/main.c`. Add lines only in the initialization block beginning with `current_board->init();` and ending immediately before `// init to SILENT and can silent`. Preserve every original line in order and leave everything outside that block byte-for-byte unchanged. Check both source files with `check_board_startup`. Generate fresh firmware receipts as above. Never include a bootstub, change transport or bypass safety checks.
 - Verify a missing pin, unsupported path, out-of-block edit and mismatched build all stop installation. Test failed activation and rollback. A physical write requires explicit authorization, a parked recoverable bench, a known original image, continuous power and a matching board. Record the actual pretrial, trial and restored application signatures plus health after service resumes. Report simulations separately.
 
+## Author-reported testing
+
+Optional `testedOn` belongs to a single package release in `module.json`. Use a JSON array of up to 32 unique StarPilot display versions in numeric major.minor.patch form, each at most 24 characters. For instance, `"testedOn": ["7.1.5"]`. List only versions the author actually tested with this payload. Omit it without evidence. Never infer testing from the branch, author, base commit or successful compilation. Recheck on each version bump and regenerate the catalog.
+
+This field is informational and doesn't change the catalog format. Test a match, an unlisted version and an omitted field. An unlisted version gets a heads-up inside the normal install or update confirmation. Keep owner consent, trusted-package approval, vehicle compatibility, exact native commit checks and all other restrictions independent of this list.
+
 ## Check before delivery
 
 1. From your package repository run `python3 catalog.py`. Confirm `zerog.json` has a name and one entry per intended ID. Default to format 1. The generator selects format 3 for a catalog containing any external `port`, otherwise format 2 if a module declares `requiredProvider`. The only supported provider requirement is `konik`. Leave this out unless the user specifically requires it. The owner selects the provider and reboots before activation. Verify each generated relative path, byte size and SHA-256. Use up to 64 modules and 256 files per module. Avoid hidden files and path traversal. Commit the payload, metadata and generated index together.

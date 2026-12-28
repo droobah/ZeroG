@@ -44,6 +44,14 @@ Open your module. Check the owner, the files and the version. Install it, disabl
 
 For the next change, bump `version`, add a sentence in `notes` saying what you fixed, run `python3 catalog.py` again and push both changes. In **Sources**, tap **Check for updates**. Open **Updates** and try upgrading the copy you already installed. A fresh install won't tell you if you broke the upgrade.
 
+## Which versions of StarPilot did you test?
+
+If you tried this version of your module on StarPilot 7.1.5, add `"testedOn": ["7.1.5"]` to its `module.json`. If you tried it on more than one release, put them in the same list. Leave it out if you haven't tested it yet.
+
+Galaxy shows the versions you listed. Somebody running a different release gets a heads-up when they tap **Install**. They can still try it. A real file conflict or a port built for the wrong commit will still stop the install.
+
+When you bump your module's version, check that list again. We don't want people seeing what worked three versions ago.
+
 ## Want a few people to try it first?
 
 Keep the working version on `main`. Put your test version on a branch called `beta` and have them add `your-username/beta` in Galaxy. Under **Browse**, turn on **Show betas**. Disable the old copy before trying the other branch if they both change the same thing.

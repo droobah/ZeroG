@@ -10,6 +10,11 @@ for manifest in sorted(root.glob("modules/*/module.json")):
   item = json.loads(manifest.read_text())
   if manifest.parent.name != item["id"]:
     raise ValueError(f"Folder and ID must match for {manifest}")
+  tested = item.get("testedOn", [])
+  if (type(tested) is not list or len(tested) > 32 or
+      not all(isinstance(v, str) and len(v) <= 24 and re.fullmatch(r"[1-9][0-9]*[.][0-9]+[.][0-9]+", v) for v in tested) or
+      len(set(tested)) != len(tested)):
+    raise ValueError(f"Expected unique StarPilot release numbers in testedOn in {manifest}")
   if "requiredProvider" in item:
     if item["requiredProvider"] != "konik":
       raise ValueError(f"Unsupported cloud provider requirement in {manifest}")
