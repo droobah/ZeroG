@@ -9,6 +9,10 @@ for manifest in sorted(root.glob("modules/*/module.json")):
   item = json.loads(manifest.read_text())
   if manifest.parent.name != item["id"]:
     raise ValueError(f"Folder and ID must match for {manifest}")
+  if "requiredProvider" in item:
+    if item["requiredProvider"] != "konik":
+      raise ValueError(f"Unsupported cloud provider requirement in {manifest}")
+    index["format"] = 2
   files = manifest.parent / "files"
   item["files"] = []
   for path in sorted(files.rglob("*")):
