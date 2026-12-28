@@ -93,7 +93,26 @@ If you want to install it from your own repo, open `module.json`. Keep the `base
 | `dashcam` | `true` if every interface in the list runs in Dashcam Mode. The installer checks each one. |
 | `firmware` | Use `{}` if the car runs on the Panda firmware that ships with StarPilot. Otherwise put the build results here. |
 
-Keep the files you actually changed. You can include the car interface, controller, DBCs and supported native headers. Check [the installer](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/software/zerog_native.py) for the exact paths. Changes to shared controls, board startup or transport need to be reworked before you can package the port. Don't include deleted files, build scripts or binaries.
+Keep the files you actually changed. You can include the car interface, controller, DBCs and supported native headers. Check [the installer](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/software/zerog_native.py) for the exact paths. Don't include deleted files, build scripts or binaries.
+
+### What if I changed a file all the cars use?
+
+Start with the exporter above. Keep the full file in the same folder under `files/`. The exporter puts the original Git blob ID in `requires`. If you copy files over by hand, you need to do that part too. From the StarPilot checkout, run `git rev-parse COMMIT:PATH` with your base commit and the file's path from the top of the repo.
+
+These shared files can go in an experimental port.
+
+- `openpilot/selfdrive/car/card.py`
+- `openpilot/selfdrive/controls/controlsd.py` and `openpilot/selfdrive/controls/plannerd.py`
+- Existing Python files directly in `openpilot/selfdrive/controls/lib/` with lowercase names starting with a letter
+- `openpilot/selfdrive/selfdrived/selfdrived.py`
+
+**These files load for every car while the port is active.** Listing the cars you support doesn't limit where the code runs. Check the platform in your code and leave everything else alone. Try another car in replay before you ship it. Keep the normal `main()` entry point for each process.
+
+### What can I change at Panda startup?
+
+Include the full `panda/board/main.c` from your base with your additions. Start at `current_board->init();` in `main()` and stay above the `// init to SILENT and can silent` comment. Keep every original line in order. Don't let your editor reformat the rest of the file.
+
+You need a new firmware build even if that's the only file you touched. Leave the bootstub, transport, watchdog and safety setup alone. ZeroG checks the source layout and hashes. It can't tell whether the lines you added are safe.
 
 ### If the port needs different Panda firmware
 
