@@ -214,6 +214,16 @@ From your page, POST to `./api/zerog/module` with `Content-Type: application/jso
 
 You have to be parked, signed in and connected directly to Galaxy. It works once your package has finished starting. Each tap starts a new worker. It gets 10 seconds. Don't keep state in a Python global. Leave Galaxy's server alone.
 
+### What if my car needs a new Panda safety mode?
+
+If the car uses a mode that's already in StarPilot, skip this part.
+
+1. Look at `SafetyModel` in `opendbc_repo/opendbc/car/car.capnp` on the exact commit you're using. Append your name in lower camel case with the next number. Keep the other entries exactly as they are. Don't assume the number you used on an old branch is still free.
+2. Under `opendbc_repo/opendbc/safety/`, add `modes/<name>.h` with `<name>_hooks` and `tests/test_<name>.py`. Use lowercase with underscores for the filenames. Include that test even if you used `--runtime-only`. Keep the shared headers and existing tests out of your module.
+3. Have the interface select the new mode. Add `--safety-mode <name>` to `pack-port` along with `--system`, the vehicle's `--platform` and the right `--profile` for the board. ZeroG adds the registration to both builds.
+
+The new mode has to start disarmed. At least one of the cars you listed has to use it. Test the actual hardware and flags, what gets sent, what gets blocked and what happens when messages stop coming in. A firmware hash only tells you the builds match.
+
 ### Before you publish a system package
 
 Started on an older version? Use the commit you actually started with. ZeroG checks whether StarPilot moved `selfdrive`, `starpilot`, `common`, `system` or `cereal` under `openpilot/`. Look at `relocated` in the report. If both sides changed the same lines, you still have to put your changes back into the current file. If the file's gone, find out where that code lives now.
@@ -226,7 +236,7 @@ Run `stage` first. Check the merged files, especially if you started on an older
 
 Use `--profile` for each board if you changed Panda or a header shared with Panda. A system package can also select the bus for a car mode by flags. Keep the existing relay, heartbeat, silent mode and fallback behavior intact. [Check the source rules here](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/software/zerog_system.py). The launcher, updater, recovery code, Panda transport and bootloader stay with StarPilot.
 
-Run `python3 catalog.py --starpilot ../StarPilot` from your ZeroG repo. Point it at the exact checkout you used. The catalog will be format 5. Older clients won't load that catalog, including the other packages in it.
+Run `python3 catalog.py --starpilot ../StarPilot` from your ZeroG repo. Point it at the exact checkout you used. A system package needs format 5. Registering a new safety mode needs format 6. Older clients won't load that catalog, including the other packages in it.
 
 Try it on a bench. Connect directly to Galaxy and leave at least 6 GiB free. Keep it powered and parked through the build and restart. Check that your changes actually load, then disable the package, restart and check again. A failed startup can roll back the build. It can't undo something your code already did to somebody's data.
 

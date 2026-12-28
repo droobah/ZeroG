@@ -74,6 +74,8 @@ def check_catalog(checkout, index):
               raise ValueError(f"Missing replacement pin for {path}")
             if item.get("port", {}).get("system"):
               from openpilot.starpilot.software import zerog_system
+              if path == "opendbc_repo/opendbc/car/car.capnp" and hasattr(src, "registry"):
+                src.registry.number(item["port"].get("safetyMode"), src.git(checkout, "show", "HEAD:" + path), raw)
               if path in (src.BOARD_MAIN, zerog_system.MANAGER):
                 zerog_system.check_replacement(path, src.git(checkout, "show", "HEAD:" + path), raw)
             elif path == src.BOARD_MAIN:
@@ -115,6 +117,13 @@ for manifest in sorted(root.glob("modules/*/module.json")):
     port = item["port"]
     system = isinstance(port, dict) and port.get("system") is True
     fields = {"platforms", "dashcam", "firmware"} | ({"system"} if system else set())
+    if system and "safetyMode" in port:
+      fields.add("safetyMode")
+      mode = port["safetyMode"]
+      if (not isinstance(mode, str) or len(mode) > 48 or not re.fullmatch("[a-z][a-z0-9]*(?:_[a-z][a-z0-9]*)*", mode) or
+          not port.get("firmware")):
+        raise ValueError(f"Invalid new safety mode in {manifest}")
+      index["format"] = 6
     if (item.get("experimental") is not True or item.get("deleted") or
         not re.fullmatch("[a-f0-9]{40}", item.get("base", "")) or not isinstance(port, dict) or
         set(port) != fields or type(port["dashcam"]) is not bool or
