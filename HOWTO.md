@@ -100,7 +100,9 @@ Put `depends` in `module.json` with the other module's ID as the key and the exa
 
 ## Where do the toggles go?
 
-Open **Galaxy → Settings → ZeroG**. Every installed module gets its own section. Try picking a different road under StarBoard.
+If you're putting five things in one module, somebody's going to want two of them. Give people a switch for each thing they can use on its own. If two features have to work together, say why.
+
+Keep your controls together under **Galaxy → Settings → ZeroG → your module**. For a bigger project, put related switches next to each other. Make it clear which ones need a restart. Try one switch at a time and make sure turning one off leaves the others alone.
 
 If your theme has a `sticker.png`, that switch comes with it. For your own controls, add `settings` to `module.json` and run `python3 catalog.py` again. [Here's how to declare controls](https://wiki.firestar.link/testing/usage/zerog/#give-your-module-a-settings-section). Galaxy saves the choices. Your module has to do something with them.
 

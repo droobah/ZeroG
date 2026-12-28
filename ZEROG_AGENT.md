@@ -20,6 +20,10 @@ Use printable text, unique keys and three numeric version components. Keep names
 
 ## Module settings on StarPilot testing
 
+Plan the controls before packaging. People often want only part of a large module. Give each independent optional feature its own toggle. Use a select for mutually exclusive choices. Place related controls together in the module’s own section. Document real dependencies, defaults and restart requirements. Keep mandatory safety checks outside user preferences.
+
+Wire each control to its behavior. Verify the original behavior with the feature off, each feature on by itself, a mixed selection, and the whole module disabled. Check that changing one preference preserves the others across restart and update.
+
 Use the [ZeroG settings schema](https://wiki.firestar.link/testing/usage/zerog/#give-your-module-a-settings-section). Declare up to 24 controls under `settings` in the package's `module.json`. Galaxy renders one section per installed module under Settings → ZeroG. Keep module controls and values out of native Galaxy categories and StarPilot Params. Never add a script, callback or Param binding to the manifest.
 
 Each row requires a unique `id` matching `[A-Za-z][A-Za-z0-9_]{0,47}`, a `label` up to 80 characters, a `type` and a typed `default`. An optional `description` can be up to 240 characters. Use only the fields the installer accepts.
