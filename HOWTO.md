@@ -198,6 +198,16 @@ A port can carry JSON and CSV data with its vehicle code, plus TOML. Use `opendb
 
 Add `--system` to the same `pack-port` command. You can put the car, its messages, shared libraries, parameters, manager, services and UI in one package. You still only upload the files you changed. The comma builds the rest from its copy of StarPilot. You get 32 MiB for a system package, including the pictures.
 
+### What if I only changed the UI?
+
+Leave off `--platform` and `--dashcam`. Keep `--system`. You don't have to pick a car just to change a menu. Galaxy still asks for full system access. If all you want is a color change, [StarBoard](#make-a-starboard-theme) is a lot quicker.
+
+You can include PNGs and JPEGs under `openpilot/selfdrive/assets/`, `openpilot/starpilot/ui/` and `openpilot/starpilot/galaxy/web/assets/`. Stick to one frame, 4 megapixels, 4096 pixels on either side and 6 MiB per file. Put new WAVs in `openpilot/selfdrive/assets/sounds/` or Galaxy's web assets. Use 48 kHz mono, 16-bit PCM, up to 10 seconds. Give the file its own name and leave the built-in alerts alone.
+
+Changing Galaxy's home screen icon? Keep `id`, `scope` and `start_url` set to `./` in `manifest.webmanifest`. Point the icons at files in `./assets/`.
+
+### Before you publish a system package
+
 If your branch includes tests, add `--runtime-only` to the `export` command. Check the `developmentOnly` list it prints. Those tests and diagnostic tools stay in your repo. Run them there. The comma runs StarPilot's own safety checks.
 
 Run `stage` first. Check the merged files, especially if you started on an older branch. Make sure the functions you import still exist, your message fields have their own numbers and manager still confirms a successful startup. Keep your switches in **Settings → ZeroG**.

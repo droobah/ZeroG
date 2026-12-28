@@ -69,7 +69,7 @@ def check_catalog(checkout, index):
           if zg.digest(raw) != f["sha256"]:
             raise ValueError(f"{path} changed during validation")
           if item["kind"] == "Port":
-            src.validate_text(path, raw)
+            getattr(src, "validate_payload", src.validate_text)(path, raw)
             if src.git(checkout, "ls-tree", "HEAD", "--", path) and path not in item["requires"]:
               raise ValueError(f"Missing replacement pin for {path}")
             if item.get("port", {}).get("system"):
@@ -118,7 +118,8 @@ for manifest in sorted(root.glob("modules/*/module.json")):
     if (item.get("experimental") is not True or item.get("deleted") or
         not re.fullmatch("[a-f0-9]{40}", item.get("base", "")) or not isinstance(port, dict) or
         set(port) != fields or type(port["dashcam"]) is not bool or
-        not isinstance(port["platforms"], list) or not 1 <= len(port["platforms"]) <= 64 or
+        not isinstance(port["platforms"], list) or len(port["platforms"]) > 64 or
+        (not port["platforms"] and (not system or port["dashcam"] or port["firmware"])) or
         not all(isinstance(v, str) and re.fullmatch("[A-Z0-9_]{1,96}", v) for v in port["platforms"]) or
         len(set(port["platforms"])) != len(port["platforms"]) or
         not isinstance(port["firmware"], dict) or len(port["firmware"]) > 6 or
