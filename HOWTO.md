@@ -64,15 +64,31 @@ Open your module and tap **Share package**. The other person can paste the link 
 
 ## What else can I put in files/?
 
-- **A theme.** Copy [theme.json](modules/crayon-catastrophe/files/theme.json). Try changing the text color first. Colors are `#RRGGBBAA`. The last two digits are opacity. Check both `compact` and `large`. If you want a sticker, add a transparent 768 × 256 RGBA PNG named `sticker.png` next to it.
-- **Pictures.** Put a JPG or PNG in `files/pictures/` and add `"pictures": ["pictures/intrepid.jpg"]` to `module.json`. You can also use `["sticker.png"]` like we did. Keep each preview under 1 MiB.
+- **A theme.** Copy [theme.json](modules/starboard/files/theme.json). Try changing the text color first. Colors are `#RRGGBBAA`. The last two digits are opacity. Check both `compact` and `large`. If you want a sticker, add a transparent 768 × 256 RGBA PNG named `sticker.png` next to it.
+- **Pictures.** Put a JPG or PNG in `files/pictures/` and add `"pictures": ["pictures/intrepid.jpg"]` to `module.json`. You can also use `["sticker.png"]`. Keep each preview under 1 MiB.
 - **A vehicle restriction.** Set `"vehicles"` to a list of exact StarPilot platform IDs. Leave it out if the module works on everything. Don't use the marketing name here.
 
-Keep separate things separate. Somebody might actually like your theme and hate your sound. Give them two folders and let them pick. Only one enabled module can own the same file at a time.
+Keep separate things separate. Somebody might actually like your theme and hate your sound. Give them two folders and let them pick. StarBoard themes can layer over each other. Two sounds can’t both own the engage clip.
+
+## Make a StarBoard theme
+
+[Copy the StarBoard folder](modules/starboard). Give it your own folder name and ID. Open [module.json](modules/starboard/module.json) and look at the first entry under `starboard.styles`. That's Nebula. Change the colors, give it a name and delete any styles you don't want. You can keep up to 12.
+
+- `palette` sets the panel fill, border and text. Galaxy uses the border color for its accent.
+- `roadColors` is for the path, edges and lane lines. Set `pathMode` to `color` if you want the path to use your color.
+- `widgetColors` lets you pick a color for just one thing, like the speed or clock. Check both screen sizes. The speed widget on the large screen and the one on the compact screen have different names.
+
+Keep [files/theme.json](modules/starboard/files/theme.json) identical to the first style with the `name` field removed. That's what an older version of ZeroG will use. Run `python3 catalog.py` again.
+
+Install it and open **Galaxy → Settings → ZeroG**. Choose a style, then try mixing in another road color. **Leave unchanged** lets the next layer underneath show through. Bigger priority numbers win. If two are the same, the one you installed last wins. Turn everything off and your original layout and colors should still be there.
+
+## What if my module needs another module?
+
+Put `depends` in `module.json` with the other module's ID as the key and the exact version as the value. Use `conflicts` for an array of IDs that can't run alongside yours. Both look in your source. Nobody gets a second package installed behind their back. They'll see what they need to install or disable. Don't make two packages require each other.
 
 ## Where do the toggles go?
 
-Open **Galaxy → Settings → ZeroG**. Every installed module gets its own section. Try turning off **Show sticker** under Crayon Catastrophe. You'll keep the colors.
+Open **Galaxy → Settings → ZeroG**. Every installed module gets its own section. Try picking a different road under StarBoard.
 
 If your theme has a `sticker.png`, that switch comes with it. For your own controls, add `settings` to `module.json` and run `python3 catalog.py` again. [Here's how to declare controls](https://wiki.firestar.link/testing/usage/zerog/#give-your-module-a-settings-section). Galaxy saves the choices. Your module has to do something with them.
 
@@ -137,5 +153,33 @@ The comma builds it again and compares the hashes. If yours don't match, check t
 Connect directly to Galaxy while parked. Check the repo owner and the files before you confirm. The developer's Python runs during installation. If the port includes firmware, keep the car off and the comma powered through the restart. Test on a bench you can recover. Safe Mode can disable a module, but a failed flash may need hardware recovery.
 
 When StarPilot changes, export against the new base, test it again and bump the version. If you want it to show up for everybody, send us the repo, branch, version, platform IDs and what you tested. We pick each package separately for Browse.
+
+## We changed more than one thing. Now what?
+
+Keep your source folders separate while you're working on them. Run these commands from the StarPilot checkout you want to support. Replace the names in angle brackets with your paths.
+
+```sh
+python3 -m openpilot.starpilot.galaxy.zerog_source stage HEAD <folder-one> <folder-two> --output ../review
+```
+
+Pick a new folder outside the checkout. You'll get a separate copy of StarPilot with both sets of changes. Your own edits stay put. If the same line changed twice, fix the files it names and try again. Even a clean merge can leave you with two messages using the same field number. The schema check catches that too.
+
+For a complete local build, use `build` in place of `stage`, add `--trust-source` and pick a new destination. Do this on a disposable builder with the StarPilot toolchain and no keys or accounts. Read the changes first. SCons runs code from that checkout. A successful build still needs testing. It doesn't turn the whole checkout into something Galaxy will install.
+
+### Put the port together
+
+Make a small metadata file with `id`, `name`, `author`, `version` and `description`. Keep the full source files in your working module folders. Each folder needs its own `module.json` with the full `base` commit. Use one folder or several.
+
+```sh
+python3 -m openpilot.starpilot.galaxy.zerog_source pack-port <folder-one> <folder-two> \
+  --metadata <metadata-file> --platform <PLATFORM_ID> --dashcam \
+  --output ../ZeroG/modules/<module-id>
+```
+
+Leave `--dashcam` on for a dashcam port. Repeat `--platform` for each car. If you changed Panda, add `--profile` for each board you support. The tool combines the files, records the originals, builds the requested images and writes one new module. Run `python3 catalog.py` in your ZeroG repo and check what you're about to publish. Unsupported files stop the whole job. Don't just delete the files from the list to make it pass.
+
+A port can carry JSON and CSV data with its vehicle code, plus TOML. Use `opendbc_repo/opendbc/car/`, `opendbc_repo/opendbc/dbc/` or put data directly in `openpilot/starpilot/car/<brand>/`. Read the files relative to your code. Test the actual value your controller sees, another vehicle that shouldn't change and the original values after you uninstall it.
+
+If you hit something ZeroG can't do, open a ticket in [Discord](https://firestar.link/discord). Tell us what you tried, which version and commit you're on, what stopped it and how we can reproduce it. Leave private code and device details out.
 
 [Installation and recovery on the testing wiki](https://wiki.firestar.link/testing/usage/zerog-ports/)
