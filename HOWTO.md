@@ -224,6 +224,12 @@ If the car uses a mode that's already in StarPilot, skip this part.
 
 The new mode has to start disarmed. At least one of the cars you listed has to use it. Test the actual hardware and flags, what gets sent, what gets blocked and what happens when messages stop coming in. A firmware hash only tells you the builds match.
 
+### What if the same car uses two different buses?
+
+Use a system package. You can add one car mode in `panda/board/main.c` right before the default case. The first flag has to be present. You can check the other flags with `&& GET_FLAG(...)` or rule one out with `&& !GET_FLAG(...)`. The matching configuration uses `CAN_MODE_OBD_CAN2`. Everything else in that case uses `CAN_MODE_NORMAL`.
+
+[Check the exact layout in check_board](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/software/zerog_system.py) before you start. Keep the relay, heartbeat, silent mode and fallback behavior intact. Test both routes, including what happens with no flags set. Build twice on the same commit and compare the hashes.
+
 ### Before you publish a system package
 
 Started on an older version? Use the commit you actually started with. ZeroG checks whether StarPilot moved `selfdrive`, `starpilot`, `common`, `system` or `cereal` under `openpilot/`. Look at `relocated` in the report. If both sides changed the same lines, you still have to put your changes back into the current file. If the file's gone, find out where that code lives now.
@@ -249,9 +255,3 @@ Try **Safe Mode** on the error screen. When you exit Safe Mode, everything stays
 You'll only see **Recover ZeroG** if the package list is broken and you're connected directly in Safe Mode. That starts you over with an empty list and saves the old one on the comma.
 
 [Safe Mode and recovery](https://wiki.firestar.link/testing/usage/zerog/#stuck-at-the-logo-or-looking-at-a-traceback) · [Vehicle ports and Panda](https://wiki.firestar.link/testing/usage/zerog-ports/)
-
-### What if the same car uses two different buses?
-
-Use a system package. You can add one car mode in `panda/board/main.c` right before the default case. The first flag has to be present. You can check the other flags with `&& GET_FLAG(...)` or rule one out with `&& !GET_FLAG(...)`. The matching configuration uses `CAN_MODE_OBD_CAN2`. Everything else in that case uses `CAN_MODE_NORMAL`.
-
-[Check the exact layout in check_board](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/software/zerog_system.py) before you start. Keep the relay, heartbeat, silent mode and fallback behavior intact. Test both routes, including what happens with no flags set. Build twice on the same commit and compare the hashes.
