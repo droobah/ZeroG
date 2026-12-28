@@ -71,15 +71,15 @@
     {
       "id": "sad-trombone",
       "name": "Sad Trombone",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "author": "firestar5683",
       "description": "Keep your current theme. Add one profoundly disappointed trombone.",
-      "notes": "Replaces the engage chime. All other sounds stay the same.",
+      "notes": "Louder engage chime. All other sounds stay the same.",
       "files": [
         {
           "path": "engage.wav",
           "size": 201678,
-          "sha256": "c694db96d5908dd46c9328c07023399e8fa4554c3ea232f5799b05792f7f1f63"
+          "sha256": "a64b0e199b5070d5a73cdf510c2141ef4f2d3e9d79466aeb909fe89af2708412"
         }
       ]
     }
