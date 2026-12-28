@@ -1,6 +1,7 @@
 """Regenerate zerog.json after editing module.json or any package file."""
 import hashlib
 import json
+import re
 from pathlib import Path
 
 root = Path(__file__).resolve().parent
@@ -12,7 +13,19 @@ for manifest in sorted(root.glob("modules/*/module.json")):
   if "requiredProvider" in item:
     if item["requiredProvider"] != "konik":
       raise ValueError(f"Unsupported cloud provider requirement in {manifest}")
-    index["format"] = 2
+    index["format"] = max(2, index["format"])
+  if "port" in item:
+    port = item["port"]
+    if (item.get("experimental") is not True or item.get("deleted") or
+        not re.fullmatch("[a-f0-9]{40}", item.get("base", "")) or not isinstance(port, dict) or
+        set(port) != {"platforms", "dashcam", "firmware"} or type(port["dashcam"]) is not bool or
+        not isinstance(port["platforms"], list) or not 1 <= len(port["platforms"]) <= 64 or
+        not all(isinstance(v, str) and re.fullmatch("[A-Z0-9_]{1,96}", v) for v in port["platforms"]) or
+        len(set(port["platforms"])) != len(port["platforms"]) or
+        not isinstance(port["firmware"], dict) or len(port["firmware"]) > 6 or
+        not all(isinstance(v, str) and re.fullmatch("[a-f0-9]{64}", v) for v in port["firmware"].values())):
+      raise ValueError(f"Invalid experimental vehicle port in {manifest}")
+    index["format"] = 3
   files = manifest.parent / "files"
   item["files"] = []
   for path in sorted(files.rglob("*")):

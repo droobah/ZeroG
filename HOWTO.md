@@ -81,8 +81,34 @@ The exporter mirrors your changed files under `files/`, records deletions and sa
 
 [The Intrepid](modules/dodge-intrepid) is a working example of a native port. Look in `files/opendbc_repo/opendbc/car/`. It registers its own platform and loads a vehicle interface. It still only runs in Dashcam Mode.
 
-An unlisted port shows up for source review. To get it into Browse for everybody, send us the repo, branch, version, platform IDs and what you tested. We have to approve that particular package and build. Other stuff in your repo stays out of the default list.
+### Why does mine say Track compatibility?
 
-**Rebuild Panda** compiles the StarPilot Panda application on the comma and checks the port. It keeps the firmware that shipped with StarPilot. If you need a new Panda safety mode, that needs its own review and matching release.
+That's what you get if you just run the exporter. You can see what would conflict with a StarPilot update without running the port on your comma.
 
-If the port won't start, use **Safe Mode** on the error screen. The [testing wiki](https://wiki.firestar.link/testing/usage/zerog/) covers installation and recovery.
+If you want to install it from your own repo, open `module.json`. Keep the `base` and `requires` the exporter wrote. Set `experimental` to `true`. Add a `port` object with these three fields.
+
+| Field | What goes there |
+| --- | --- |
+| `platforms` | A list of the exact platform IDs your interface registers. On the Intrepid that's `DODGE_INTREPID_2003`. |
+| `dashcam` | `true` if every interface in the list runs in Dashcam Mode. The installer checks each one. |
+| `firmware` | Use `{}` if the car runs on the Panda firmware that ships with StarPilot. Otherwise put the build results here. |
+
+Keep the files you actually changed. You can include the car interface, controller, DBCs and supported native headers. Check [the installer](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/software/zerog_native.py) for the exact paths. Changes to shared controls, board startup or transport need to be reworked before you can package the port. Don't include deleted files, build scripts or binaries.
+
+### If the port needs different Panda firmware
+
+Use a clean StarPilot checkout at the exact commit in `base`, with the same build tools as the device. Run this from that checkout, replacing the path and choosing the profiles you support.
+
+```sh
+python3 -m openpilot.starpilot.galaxy.zerog_source firmware ../ZeroG/modules/YOUR_MODULE_ID panda_h7
+```
+
+Use `panda_h7` for a C3X or C4 and `panda` or `panda_paired` for a C3. List all the profiles you need on the same line, including any extra boards and wake settings. Copy the JSON it prints into `port.firmware`. Run `python3 catalog.py` in the module repo and commit the updated catalog with your changes.
+
+The comma builds it again and compares the hashes. If yours don't match, check the base, the compiler and the files you published. Don't change the hashes to get around a failed build. A matching build tells you what you built. You still have to test the car.
+
+Connect directly to Galaxy while parked. Check the repo owner and the files before you confirm. The developer's Python runs during installation. If the port includes firmware, keep the car off and the comma powered through the restart. Test on a bench you can recover. Safe Mode can disable a module, but a failed flash may need hardware recovery.
+
+When StarPilot changes, export against the new base, test it again and bump the version. If you want it to show up for everybody, send us the repo, branch, version, platform IDs and what you tested. We pick each package separately for Browse.
+
+[Installation and recovery on the testing wiki](https://wiki.firestar.link/testing/usage/zerog-ports/)
