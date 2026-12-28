@@ -5,23 +5,12 @@ Use this file as the format reference for the user's idea. Work in the user's pa
 ## Start here
 
 1. Read the current [installer](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/galaxy/zerog.py), [native staging code](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/software/zerog_native.py) and [examples](https://github.com/firestar5683/ZeroG/tree/main/modules). Capture the StarPilot testing commit you used.
-2. Pick the least invasive format that implements the request. Keep unrelated effects independently installable. Use a stable lowercase ASCII ID such as `my-chime`. Put the manifest in `modules/my-chime/module.json` and all payload files under `modules/my-chime/files/`.
+2. Pick the least invasive format that implements the request. Keep unrelated effects independently installable. Use a unique lowercase ASCII ID. Sad Trombone uses `sad-trombone`. Put the manifest in `modules/<id>/module.json` and all payload files under `modules/<id>/files/`.
 3. Use a public GitHub or GitLab repo named `ZeroG` for `username/branch` shorthand. Other repo names work with `owner/repo@branch`. Keep the root `catalog.py` and generated `zerog.json` in the same branch. Edit the catalog name and remove unwanted sample modules.
 
-A minimal manifest looks like this.
+Use [Sad Trombone's manifest](modules/sad-trombone/module.json) as the reference for a sound.
 
-```json
-{
-  "id": "my-chime",
-  "name": "My Chime",
-  "author": "your-username",
-  "description": "Replaces only the engage sound.",
-  "version": "1.0.0",
-  "notes": "First release."
-}
-```
-
-Use printable text, unique keys and three numeric version components. Keep names and authors within 96 characters, descriptions within 600 and notes within 1200. Bump the version for each change. Optional `vehicles` is an array of exact detected platform IDs. Omit it for a new port that hasn't registered yet. Optional `pictures` lists relative paths under `files/pictures/` as `["pictures/example.jpg"]` or the theme's `["sticker.png"]`. Use PNG/JPG, at most six previews, 1 MiB and three megapixels per image, 6 MiB total for the catalog.
+Use printable text, unique keys and three numeric version components. Keep names and authors within 96 characters, descriptions within 600 and notes within 1200. Bump the version for each change. Optional `vehicles` is an array of exact detected platform IDs. Omit it for a new port that hasn't registered yet. Optional `pictures` lists relative paths under `files/pictures/` as `["pictures/intrepid.jpg"]` or the theme's `["sticker.png"]`. Use PNG/JPG, at most six previews, 1 MiB and three megapixels per image, 6 MiB total for the catalog.
 
 ## Release channels and links
 
@@ -29,17 +18,28 @@ Use printable text, unique keys and three numeric version components. Keep names
 - Optional `channel` accepts only `"stable"` or `"beta"`. An exact `beta` branch or a version suffix such as `-beta.1` implies beta and cannot be marked stable. Optional `experimental` must be a JSON boolean and is independent of the channel. Describe concrete limitations and how to revert them in `notes`. Never pre-confirm warnings.
 - Regenerate the catalog on each branch. Verify **Show betas**, warnings, owner confirmation and **Share package** with an isolated Galaxy session. Paste the generated public URL into **Add source** and confirm the exact module opens without installing. Never share a device URL or login state. Send a new link if the published branch moves.
 
+## Module settings on StarPilot testing
+
+Use the [ZeroG settings schema](https://wiki.firestar.link/testing/usage/zerog/#give-your-module-a-settings-section). Declare up to 24 controls under `settings` in the package's `module.json`. Galaxy renders one section per installed module under Settings → ZeroG. Keep module controls and values out of native Galaxy categories and StarPilot Params. Never add a script, callback or Param binding to the manifest.
+
+Each row requires a unique `id` matching `[A-Za-z][A-Za-z0-9_]{0,47}`, a `label` up to 80 characters, a `type` and a typed `default`. An optional `description` can be up to 240 characters. Use only the fields the installer accepts.
+
+- `toggle` takes a JSON boolean.
+- `select` takes 2–16 unique string `choices` of at most 64 characters each. The default must be a member.
+- `slider` requires integer `min`, `max`, `step` and default. Use values within ±1,000,000, min below max, positive step and exact step alignment for max and default from min.
+
+Keep IDs and types stable across upgrades. With `sticker.png`, ZeroG supplies `showSticker` automatically. Other fields only store values. Implement and test an actual consumer before advertising a setting. A native port can import `module_settings` from `openpilot.starpilot.zerog` and read `module_settings("dodge-intrepid")` once at startup. Handle an empty result when inactive. Tracked source has no runtime. Test reload, old values on upgrade, disable, uninstall and recovery. See [vehicle port limitations](https://wiki.firestar.link/testing/usage/zerog-ports/) before packaging any native change.
+
 ## Choose a payload
 
 - Sound uses only `engage.wav`, mono 48 kHz 16-bit PCM, 1–144000 frames. Preserve the other alerts.
 - Theme uses `theme.json`. Copy a working example and change only `palette`, `roadColors` and `widgetColors`. Use `#RRGGBBAA`, check compact and large layouts and leave alerts legible. A single 768 × 256 RGBA PNG named `sticker.png` is optional. The JSON limit is 16384 bytes and the sticker limit is 800000 bytes.
-- A manual data-only vehicle uses only `vehicle.json` with exactly `{"make":"Example","model":"Demo","year":2003,"mode":"dashcam"}`. The 1024-byte limit includes whitespace. It cannot provide controls.
 - A source package mirrors the StarPilot paths under `files/`. Include the full 40-character base commit in `base`. For a native vehicle port, see the [Intrepid](modules/dodge-intrepid). Approved host files must be regular `.py`, `.toml` or `.dbc` files beneath `opendbc_repo/opendbc/car/` or `opendbc_repo/opendbc/dbc/`. Pin every replacement's original Git blob ID in `requires`. New files must not overwrite an existing path. No deletions, binaries, shell hooks, symlinks, build scripts, custom firmware or changes to safety checks. The port limit including pictures is 8 MiB.
 - From a trusted StarPilot checkout, export a committed change and inspect a three-way composition. Use the actual base and tip. Pick a new output folder and patch name.
 
 ```sh
-python3 openpilot/starpilot/galaxy/zerog_source.py export HEAD^ HEAD ../ZeroG/modules/my-port
-python3 openpilot/starpilot/galaxy/zerog_source.py compose HEAD^ ../ZeroG/modules/my-port --output review.patch
+python3 openpilot/starpilot/galaxy/zerog_source.py export HEAD^ HEAD ../ZeroG/modules/dodge-intrepid
+python3 openpilot/starpilot/galaxy/zerog_source.py compose HEAD^ ../ZeroG/modules/dodge-intrepid --output review.patch
 ```
 
 Fill in the exported metadata. Identify changed files, exact cars and trims, stock and optional hardware, tests, limitations and recovery steps. Preserve authorship. A source package is review-only until StarPilot explicitly approves that exact package and compatible opendbc tree. Never modify the user's trusted list to self-approve. Supply the platform IDs and expected dashcam behavior to the maintainer. A successful Panda compile is separate from approval of a flashable image.
