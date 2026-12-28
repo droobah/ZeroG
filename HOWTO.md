@@ -131,6 +131,8 @@ If you want to install it from your own repo, open `module.json`. Keep the `base
 
 Keep the files you actually changed. You can include the car interface, controller, DBCs and supported native headers. Check [the installer](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/software/zerog_native.py) for the exact paths. Don't include deleted files, build scripts or binaries.
 
+If your changes go beyond those folders, [build a system package](#what-if-i-changed-half-of-starpilot).
+
 ### What if I changed a file all the cars use?
 
 Start with the exporter above. Keep the full file in the same folder under `files/`. The exporter puts the original Git blob ID in `requires`. If you copy files over by hand, you need to do that part too. From the StarPilot checkout, run `git rev-parse COMMIT:PATH` with your base commit and the file's path from the top of the repo.
@@ -188,9 +190,23 @@ python3 -m openpilot.starpilot.galaxy.zerog_source pack-port <folder-one> <folde
   --output ../ZeroG/modules/<module-id>
 ```
 
-Leave `--dashcam` on for a dashcam port. Repeat `--platform` for each car. If you changed Panda, add `--profile` for each board you support. The tool combines the files, records the originals, builds the requested images and writes one new module. Run `python3 catalog.py` in your ZeroG repo and check what you're about to publish. Unsupported files stop the whole job. Don't just delete the files from the list to make it pass.
+Leave `--dashcam` on for a dashcam port. Repeat `--platform` for each car. If you changed Panda, add `--profile` for each board you support. The tool combines the files, records the originals, builds the requested images and writes one new module. Run `python3 catalog.py` in your ZeroG repo and check what you're about to publish. If you've got files outside the car folders, check the system package instructions below before you take anything out.
 
 A port can carry JSON and CSV data with its vehicle code, plus TOML. Use `opendbc_repo/opendbc/car/`, `opendbc_repo/opendbc/dbc/` or put data directly in `openpilot/starpilot/car/<brand>/`. Read the files relative to your code. Test the actual value your controller sees, another vehicle that shouldn't change and the original values after you uninstall it.
+
+### What if I changed half of StarPilot?
+
+Add `--system` to the same `pack-port` command. You can put the car, its messages, shared libraries, parameters, manager, services and UI in one package. You still only upload the files you changed. The comma builds the rest from its copy of StarPilot. You get 32 MiB for a system package, including the pictures.
+
+If your branch includes tests, add `--runtime-only` to the `export` command. Check the `developmentOnly` list it prints. Those tests and diagnostic tools stay in your repo. Run them there. The comma runs StarPilot's own safety checks.
+
+Run `stage` first. Check the merged files, especially if you started on an older branch. Make sure the functions you import still exist, your message fields have their own numbers and manager still confirms a successful startup. Keep your switches in **Settings → ZeroG**.
+
+Use `--profile` for each board if you changed Panda or a header shared with Panda. A system package can also select the bus for a car mode by flags. Keep the existing relay, heartbeat, silent mode and fallback behavior intact. [Check the source rules here](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/software/zerog_system.py). The launcher, updater, recovery code, Panda transport and bootloader stay with StarPilot.
+
+Run `python3 catalog.py --starpilot ../StarPilot` from your ZeroG repo. Point it at the exact checkout you used. The catalog will be format 5. Older clients won't load that catalog, including the other packages in it.
+
+Try it on a bench. Connect directly to Galaxy and leave at least 6 GiB free. Keep it powered and parked through the build and restart. Check that your changes actually load, then disable the package, restart and check again. A failed startup can roll back the build. It can't undo something your code already did to somebody's data.
 
 If you hit something ZeroG can't do, open a ticket in [Discord](https://firestar.link/discord). Tell us what you tried, which version and commit you're on, what stopped it and how we can reproduce it. Leave private code and device details out.
 

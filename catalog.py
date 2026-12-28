@@ -58,7 +58,8 @@ def check_catalog(checkout, index):
           if item["base"] != src.revision(checkout, "HEAD"):
             raise ValueError("Rebuild this port for the target StarPilot commit")
           zg.check_inputs(item)
-          if item["size"] > zg.native.MAX_SOURCE:
+          limit = zg.native.MAX_SYSTEM_SOURCE if item.get("port", {}).get("system") else zg.native.MAX_SOURCE
+          if item["size"] > limit:
             raise ValueError("Port is too large")
         for f in item["files"]:
           path = f["path"]
@@ -71,7 +72,11 @@ def check_catalog(checkout, index):
             src.validate_text(path, raw)
             if src.git(checkout, "ls-tree", "HEAD", "--", path) and path not in item["requires"]:
               raise ValueError(f"Missing replacement pin for {path}")
-            if path == src.BOARD_MAIN:
+            if item.get("port", {}).get("system"):
+              from openpilot.starpilot.software import zerog_system
+              if path in (src.BOARD_MAIN, zerog_system.MANAGER):
+                zerog_system.check_replacement(path, src.git(checkout, "show", "HEAD:" + path), raw)
+            elif path == src.BOARD_MAIN:
               src.check_board_startup(src.git(checkout, "show", "HEAD:" + path), raw)
           elif item["kind"] == "Source":
             if path.endswith((".py", ".toml", ".csv", ".json")):
@@ -108,16 +113,18 @@ for manifest in sorted(root.glob("modules/*/module.json")):
     index["format"] = max(2, index["format"])
   if "port" in item:
     port = item["port"]
+    system = isinstance(port, dict) and port.get("system") is True
+    fields = {"platforms", "dashcam", "firmware"} | ({"system"} if system else set())
     if (item.get("experimental") is not True or item.get("deleted") or
         not re.fullmatch("[a-f0-9]{40}", item.get("base", "")) or not isinstance(port, dict) or
-        set(port) != {"platforms", "dashcam", "firmware"} or type(port["dashcam"]) is not bool or
+        set(port) != fields or type(port["dashcam"]) is not bool or
         not isinstance(port["platforms"], list) or not 1 <= len(port["platforms"]) <= 64 or
         not all(isinstance(v, str) and re.fullmatch("[A-Z0-9_]{1,96}", v) for v in port["platforms"]) or
         len(set(port["platforms"])) != len(port["platforms"]) or
         not isinstance(port["firmware"], dict) or len(port["firmware"]) > 6 or
         not all(isinstance(v, str) and re.fullmatch("[a-f0-9]{64}", v) for v in port["firmware"].values())):
       raise ValueError(f"Invalid experimental vehicle port in {manifest}")
-    index["format"] = max(3, index["format"])
+    index["format"] = max(5 if system else 3, index["format"])
   if "starboard" in item:
     board = item["starboard"]
     if (type(board) is not dict or set(board) != {"version", "styles"} or type(board["version"]) is not int or board["version"] != 1 or
@@ -138,7 +145,7 @@ for manifest in sorted(root.glob("modules/*/module.json")):
     if theme.is_symlink() or not theme.is_file() or json.loads(theme.read_bytes()) != first:
       raise ValueError(f"Match files/theme.json to the first StarBoard style without its name in {manifest}")
   if "depends" in item or "conflicts" in item:
-    index["format"] = 4
+    index["format"] = max(4, index["format"])
     depends, conflicts = item.get("depends", {}), item.get("conflicts", [])
     if (type(depends) is not dict or type(conflicts) is not list or len(depends) + len(conflicts) > 24 or
         any(type(k) is not str or not re.fullmatch("[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}", k) or k == item["id"] for k in [*depends, *conflicts]) or
