@@ -1,12 +1,99 @@
 """Regenerate zerog.json after editing module.json or any package file."""
+import argparse
 import hashlib
 import json
+import os
 import re
+import sys
+import tempfile
 from pathlib import Path
 
+
+def check_catalog(checkout, index):
+  from graphlib import CycleError, TopologicalSorter
+
+  checkout = checkout.resolve()
+  sys.path.insert(0, str(checkout))
+  from openpilot.starpilot.galaxy import zerog as zg
+  from openpilot.starpilot.galaxy import zerog_source as src
+  if not all(Path(module.__file__).resolve().is_relative_to(checkout) for module in (zg, src)):
+    raise ValueError("Use a StarPilot checkout with ZeroG support")
+
+  source = dict(host="github", project="local", commit="0" * 40, branch="main")
+  prefix = zg.raw_url(source, "")
+
+  def get(link, size):
+    if not link.startswith(prefix):
+      raise ValueError("Unexpected file location")
+    data = (root / link[len(prefix):]).read_bytes()
+    if len(data) != size:
+      raise ValueError("File changed during validation")
+    return data
+
+  catalog = zg.read_catalog(source, index, get)
+  if len(zg.encode(catalog)) > 512 * 1024:
+    raise ValueError("Catalog is too large after adding previews")
+  packages = {p["id"]: dict(p, source="local", enabled=True) for p in catalog["packages"]}
+  try:
+    TopologicalSorter({name: p.get("depends", {}) for name, p in packages.items()}).prepare()
+  except CycleError as exc:
+    raise ValueError("Circular dependency: " + " → ".join(exc.args[1])) from exc
+  for package in packages.values():
+    package["assets"] = {f["path"]: {} for f in package["files"] if f["path"] in zg.LIMITS}
+  with tempfile.TemporaryDirectory() as temp:
+    for name, item in packages.items():
+      try:
+        # Only require packages that a fresh install of this module actually needs.
+        group = {}
+        pending = [name]
+        while pending:
+          key = pending.pop()
+          if key in packages and key not in group:
+            group[key] = packages[key]
+            pending.extend(group[key].get("depends", {}))
+        zg.resolve(list(group.values()))
+        if sum(p["kind"] == "Port" for p in group.values()) > 1:
+          raise ValueError("Combine native ports into one package")
+        if item["kind"] == "Port":
+          if item["base"] != src.revision(checkout, "HEAD"):
+            raise ValueError("Rebuild this port for the target StarPilot commit")
+          zg.check_inputs(item)
+          if item["size"] > zg.native.MAX_SOURCE:
+            raise ValueError("Port is too large")
+        for f in item["files"]:
+          path = f["path"]
+          if path.startswith("pictures/"):
+            continue
+          raw = get(prefix + "modules/" + name + "/files/" + path, f["size"])
+          if zg.digest(raw) != f["sha256"]:
+            raise ValueError(f"{path} changed during validation")
+          if item["kind"] == "Port":
+            src.validate_text(path, raw)
+            if src.git(checkout, "ls-tree", "HEAD", "--", path) and path not in item["requires"]:
+              raise ValueError(f"Missing replacement pin for {path}")
+            if path == src.BOARD_MAIN:
+              src.check_board_startup(src.git(checkout, "show", "HEAD:" + path), raw)
+          elif item["kind"] == "Source":
+            if path.endswith((".py", ".toml", ".csv", ".json")):
+              src.validate_text(path, raw)
+          else:
+            zg.validate_asset(path, raw, Path(temp), lambda: True)
+      except Exception as e:
+        raise ValueError(f"{name}: {e}") from e
+      print(f"{name} {item['version']} passed local checks")
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--starpilot", type=Path, help="Check against a trusted local StarPilot checkout before writing the catalog")
+args = parser.parse_args()
 root = Path(__file__).resolve().parent
+if (root / "modules").is_symlink():
+  raise ValueError("The modules directory cannot be a symlink")
 index = {"format": 1, "name": "Firestar’s Workshop", "modules": []}
 for manifest in sorted(root.glob("modules/*/module.json")):
+  files = manifest.parent / "files"
+  if files.is_symlink() or manifest.is_symlink() or manifest.parent.is_symlink():
+    raise ValueError(f"Symlinks are unsupported in {manifest}")
   item = json.loads(manifest.read_text())
   if manifest.parent.name != item["id"]:
     raise ValueError(f"Folder and ID must match for {manifest}")
@@ -58,9 +145,6 @@ for manifest in sorted(root.glob("modules/*/module.json")):
         any(type(v) is not str or len(v) > 48 or not re.fullmatch("[0-9]+[.][0-9]+[.][0-9]+(?:-[A-Za-z0-9.-]+)?", v) for v in depends.values()) or
         len(set(conflicts)) != len(conflicts) or depends.keys() & set(conflicts)):
       raise ValueError(f"Invalid package dependencies or conflicts in {manifest}")
-  files = manifest.parent / "files"
-  if files.is_symlink() or manifest.is_symlink() or manifest.parent.is_symlink():
-    raise ValueError(f"Symlinks are unsupported in {manifest}")
   item["files"] = []
   for path in sorted(files.rglob("*")):
     if path.is_symlink():
@@ -71,4 +155,18 @@ for manifest in sorted(root.glob("modules/*/module.json")):
   if "starboard" in item and {f["path"] for f in item["files"] if not f["path"].startswith("pictures/")} != {"theme.json"}:
     raise ValueError(f"Keep only theme.json and optional pictures with a StarBoard theme in {manifest}")
   index["modules"].append(item)
-(root / "zerog.json").write_text(json.dumps(index, indent=2, ensure_ascii=False) + "\n")
+raw = (json.dumps(index, indent=2, ensure_ascii=False) + "\n").encode()
+if not 1 <= len(index["modules"]) <= 64 or len(raw) > 256 * 1024:
+  parser.error("Keep the catalog between 1 and 64 modules and at most 256 KiB")
+if args.starpilot:
+  try:
+    check_catalog(args.starpilot, index)
+  except Exception as e:
+    parser.error(str(e))
+with tempfile.TemporaryDirectory(dir=root) as tmp:
+  temp = Path(tmp) / "zerog.json"
+  with temp.open("wb") as output:
+    output.write(raw)
+    output.flush()
+    os.fsync(output.fileno())
+  temp.replace(root / "zerog.json")

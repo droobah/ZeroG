@@ -36,6 +36,18 @@ modules/
       engage.wav
 ```
 
+## Check it before you push
+
+If you've got StarPilot checked out next to your ZeroG repo, activate StarPilot's Python environment and run this from ZeroG.
+
+```sh
+python3 catalog.py --starpilot ../StarPilot
+```
+
+Use the path to your own trusted checkout. This runs that copy of Galaxy's checks on your files. It'll catch things like a WAV in the wrong format or a package that needs a version you forgot to include. If it fails, the old `zerog.json` stays put. Fix the error and run the command again.
+
+For an external port, check out the exact StarPilot commit you built it for. This checks the original files and the package. You'll still need to try the install, startup and rollback on your bench.
+
 ## Try it before you post it
 
 Park, open **Galaxy → ZeroG Store → Sources**, pick GitHub or GitLab and type `your-username/main`. If your repo is named something else, use `your-username/repo-name@main`. Use your actual branch name. The repo has to be public.
