@@ -70,4 +70,16 @@ This field is informational and doesn't change the catalog format. Test a match,
 1. From your package repository run `python3 catalog.py`. Confirm `zerog.json` has a name and one entry per intended ID. Default to format 1. The generator selects format 3 for a catalog containing any external `port`, otherwise format 2 if a module declares `requiredProvider`. The only supported provider requirement is `konik`. Leave this out unless the user specifically requires it. The owner selects the provider and reboots before activation. Verify each generated relative path, byte size and SHA-256. Use up to 64 modules and 256 files per module. Avoid hidden files and path traversal. Commit the payload, metadata and generated index together.
 2. Inspect the published revision and compare the downloaded bytes to the manifest. Do not rely on the displayed author for ownership. Confirm the host, account, repo and revision.
 3. Test only on a parked, authorized bench or an isolated fixture. Cover install, update from an older version, disable, uninstall, a corrupt download and a conflicting StarPilot change. For ports, verify registration, interface loading, the intended control limits, trial boot and rollback. Do not test control output on a public road.
-4. Return the source shorthand, package ID, version, file list, what actually passed, remaining limitations and how to undo it. If the idea exceeds what ZeroG can install, identify the missing capability. Do not claim a review-only package will drive a car.
+4. Return the source shorthand, package ID, version, file list, what actually passed, remaining limitations and how to undo it. Do not claim a review-only package will drive a car.
+
+## When ZeroG can’t ship it yet
+
+Tell the user what works today, exactly what’s blocked and the smallest change ZeroG would need to support the rest. Check for a packaging mistake or an outdated base first. Fix those in the module. Don’t bypass installer or safety checks, and don’t present a partial result as complete.
+
+If ZeroG needs a new capability, open a ticket in the [StarPilot Discord](https://firestar.link/discord). Show the user the proposed ticket and get their approval to post it unless they’ve already authorized sharing those details.
+
+- Describe what the user wants to do and what happens instead.
+- Include the StarPilot version and commit, relevant device or vehicle, minimal steps to reproduce and the exact error or unsupported file type.
+- Explain what ZeroG would need to change and how to verify the fix.
+
+Leave out credentials, device IDs, private code, route data and private links. Return the confirmed ticket link or number. If you can’t post it, give the user the ready-to-paste ticket and the Discord link. Say clearly whether you filed it.
