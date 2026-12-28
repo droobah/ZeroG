@@ -182,4 +182,10 @@ A port can carry JSON and CSV data with its vehicle code, plus TOML. Use `opendb
 
 If you hit something ZeroG can't do, open a ticket in [Discord](https://firestar.link/discord). Tell us what you tried, which version and commit you're on, what stopped it and how we can reproduce it. Leave private code and device details out.
 
-[Installation and recovery on the testing wiki](https://wiki.firestar.link/testing/usage/zerog-ports/)
+## What if it won't start?
+
+Try **Safe Mode** on the error screen. When you exit Safe Mode, everything stays off. Turn your packages back on one at a time. If a source went missing, add it again. You can still uninstall what you downloaded.
+
+You'll only see **Recover ZeroG** if the package list is broken and you're connected directly in Safe Mode. That starts you over with an empty list and saves the old one on the comma.
+
+[Safe Mode and recovery](https://wiki.firestar.link/testing/usage/zerog/#stuck-at-the-logo-or-looking-at-a-traceback) · [Vehicle ports and Panda](https://wiki.firestar.link/testing/usage/zerog-ports/)
