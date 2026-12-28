@@ -216,7 +216,11 @@ You have to be parked, signed in and connected directly to Galaxy. It works once
 
 ### Before you publish a system package
 
-If your branch includes tests, add `--runtime-only` to the `export` command. Check the `developmentOnly` list it prints. Those tests and diagnostic tools stay in your repo. Run them there. The comma runs StarPilot's own safety checks.
+Started on an older version? Use the commit you actually started with. ZeroG checks whether StarPilot moved `selfdrive`, `starpilot`, `common`, `system` or `cereal` under `openpilot/`. Look at `relocated` in the report. If both sides changed the same lines, you still have to put your changes back into the current file. If the file's gone, find out where that code lives now.
+
+Panda puts the StarPilot commit in the firmware. Even if all we changed was the UI, build your package again on the new commit. Run it twice on the same checkout. You should get the same firmware hash both times.
+
+If your branch includes tests, add `--runtime-only` to the `export` command. Check the `developmentOnly` list it prints. Tests, diagnostic tools, docs and editor files stay in your repo. Run them there. The comma runs StarPilot's own safety checks.
 
 Run `stage` first. Check the merged files, especially if you started on an older branch. Make sure the functions you import still exist, your message fields have their own numbers and manager still confirms a successful startup. Keep your switches in **Settings → ZeroG**.
 
