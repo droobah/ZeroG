@@ -206,6 +206,14 @@ You can include PNGs and JPEGs under `openpilot/selfdrive/assets/`, `openpilot/s
 
 Changing Galaxy's home screen icon? Keep `id`, `scope` and `start_url` set to `./` in `manifest.webmanifest`. Point the icons at files in `./assets/`.
 
+### My Galaxy page needs to talk to Python
+
+If it's a switch, slider or list, put it in [your module settings](#where-do-the-toggles-go). If you need a button to actually do something, add `openpilot/starpilot/galaxy/module_api.py` to your system package. Give it a function named `handle(action, data)`. Return a dict Galaxy can send back as JSON.
+
+From your page, POST to `./api/zerog/module` with `Content-Type: application/json`. Send your module `id`, the `action` and a `data` object. Only accept actions you wrote. Check the fields before using them.
+
+You have to be parked, signed in and connected directly to Galaxy. It works once your package has finished starting. Each tap starts a new worker. It gets 10 seconds. Don't keep state in a Python global. Leave Galaxy's server alone.
+
 ### Before you publish a system package
 
 If your branch includes tests, add `--runtime-only` to the `export` command. Check the `developmentOnly` list it prints. Those tests and diagnostic tools stay in your repo. Run them there. The comma runs StarPilot's own safety checks.

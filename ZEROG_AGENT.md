@@ -70,6 +70,12 @@ Fill in the exported metadata. Identify changed files, exact cars and trims, sto
 
 With `--system`, omit `--platform`, `--dashcam` and `--profile` only if every payload file is under `openpilot/{starpilot/ui,starpilot/galaxy,selfdrive/ui,selfdrive/assets,system/ui}/` and passes the installer's path checks. Expect `platforms: []`, `dashcam: false`, `firmware: {}`. Don't claim an unrelated vehicle. Use [these media limits](HOWTO.md#what-if-i-only-changed-the-ui). Run `validate_payload` on each changed file. Test invalid image data, out-of-scope files and alert replacements. Never publish a stock alert replacement in a system package.
 
+### Local Galaxy actions
+
+Use declarative module settings first. For a custom action, include `openpilot/starpilot/galaxy/module_api.py` in the system package and implement `handle(action, data) -> dict`. Import must have no side effects. POST same-origin JSON to `./api/zerog/module`. Use exactly `id` (module ID), `action` (a slug) and `data` (an object). Use explicit action names, validate inputs and reject unknown fields. Do not evaluate input, dispatch arbitrary attributes or use request fields as paths or shell commands.
+
+The request limit is 17,408 bytes and the JSON object response limit is 256 KiB. A fresh worker runs for at most 10 seconds with full system privileges. Keep calls short and idempotent. A timeout can leave side effects. Check sign-in, direct local access, parking, confirmation of the exact running slot and matching handler digest. Test rejection in Safe Mode, on a pending update and after disabling. Never overwrite the Galaxy server.
+
 ## StarBoard and package relationships
 
 - Read [the bundled styles](modules/starboard/module.json) and the target revision's `starboard.py`. Put `starboard` at the top level of the module manifest. Use version 1, 1–12 styles and no more than 32768 bytes of compact ASCII JSON. Give each style a unique printable name up to 32 characters and a complete `palette` of `cardFill`, `cardBorder` and `text` in #RRGGBBAA. Optional `roadColors` and `widgetColors` must pass the onroad validator for both profiles. No executable content, layout edits or hidden alerts. Check visibility in daylight and at night.
