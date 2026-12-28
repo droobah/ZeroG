@@ -234,7 +234,7 @@ If your branch includes tests, add `--runtime-only` to the `export` command. Che
 
 Run `stage` first. Check the merged files, especially if you started on an older branch. Make sure the functions you import still exist, your message fields have their own numbers and manager still confirms a successful startup. Keep your switches in **Settings → ZeroG**.
 
-Use `--profile` for each board if you changed Panda or a header shared with Panda. A system package can also select the bus for a car mode by flags. Keep the existing relay, heartbeat, silent mode and fallback behavior intact. [Check the source rules here](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/software/zerog_system.py). The launcher, updater, recovery code, Panda transport and bootloader stay with StarPilot.
+Use `--profile` for each board if you changed Panda or a header shared with Panda. If the car needs a different bus on some hardware, [check the system package rules](#what-if-the-same-car-uses-two-different-buses). [Check the source rules here](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/software/zerog_system.py). The launcher, updater, recovery code, Panda transport and bootloader stay with StarPilot.
 
 Run `python3 catalog.py --starpilot ../StarPilot` from your ZeroG repo. Point it at the exact checkout you used. A system package needs format 5. Registering a new safety mode needs format 6. Older clients won't load that catalog, including the other packages in it.
 
@@ -249,3 +249,9 @@ Try **Safe Mode** on the error screen. When you exit Safe Mode, everything stays
 You'll only see **Recover ZeroG** if the package list is broken and you're connected directly in Safe Mode. That starts you over with an empty list and saves the old one on the comma.
 
 [Safe Mode and recovery](https://wiki.firestar.link/testing/usage/zerog/#stuck-at-the-logo-or-looking-at-a-traceback) · [Vehicle ports and Panda](https://wiki.firestar.link/testing/usage/zerog-ports/)
+
+### What if the same car uses two different buses?
+
+Use a system package. You can add one car mode in `panda/board/main.c` right before the default case. The first flag has to be present. You can check the other flags with `&& GET_FLAG(...)` or rule one out with `&& !GET_FLAG(...)`. The matching configuration uses `CAN_MODE_OBD_CAN2`. Everything else in that case uses `CAN_MODE_NORMAL`.
+
+[Check the exact layout in check_board](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/software/zerog_system.py) before you start. Keep the relay, heartbeat, silent mode and fallback behavior intact. Test both routes, including what happens with no flags set. Build twice on the same commit and compare the hashes.
