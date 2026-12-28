@@ -104,6 +104,8 @@ If you're putting five things in one module, somebody's going to want two of the
 
 Keep your controls together under **Galaxy → Settings → ZeroG → your module**. For a bigger project, put related switches next to each other. Make it clear which ones need a restart. Try one switch at a time and make sure turning one off leaves the others alone.
 
+Module settings show up in route logs. Don't put passwords, tokens or personal info in them. If somebody reports a slowdown, compare the same setup with your module on and off. A theme shares the UI process, so the UI's CPU usage alone won't tell you what your theme costs.
+
 If your theme has a `sticker.png`, that switch comes with it. For your own controls, add `settings` to `module.json` and run `python3 catalog.py` again. [Here's how to declare controls](https://wiki.firestar.link/testing/usage/zerog/#give-your-module-a-settings-section). Galaxy saves the choices. Your module has to do something with them.
 
 ## What about an actual port or a Panda change?
