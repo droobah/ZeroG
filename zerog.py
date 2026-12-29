@@ -227,17 +227,36 @@ def api(checkout, query=""):
   return {"targets": matches, "truncated": False}
 
 
+def settings_for(item, path):
+  from openpilot.starpilot.galaxy import zerog
+  rows = zerog.settings_schema(item.get("settings", []))
+  values = {row["id"]: row["default"] for row in rows}
+  if path:
+    selected = json.loads(path.read_bytes())
+    require(isinstance(selected, dict), "Use a JSON object keyed by setting ID")
+    for key, value in selected.items():
+      row = next((r for r in rows if r["id"] == key), None)
+      require(row is not None and zerog.valid_setting(row, value), f"Unknown setting or invalid value for {key}")
+    values.update(selected)
+  return values
+
+
 def simulate(args, catalog):
   """Explicit, local execution in a disposable process. Never run code you haven't reviewed."""
   import asyncio
+  import copy
   import shutil
   ext, hooks = sdk(args.starpilot)
   from openpilot.starpilot.software import zerog_services as services
   from openpilot.starpilot.galaxy import zerog
   entry = next(m for m in catalog["modules"] if m["id"] == args.id)
   item = zerog.package({"host": "github", "project": "local", "branch": "main", "commit": "0" * 40}, entry)
-  item.update(source="local", settingValues={row["id"]: row["default"] for row in item.get("settings", [])})
+  item.update(source="local", settingValues=settings_for(item, args.settings))
   spec = ext.spec(item)
+  component = hooks.options(spec.get("bindings", {}).get(args.binding)) if args.binding else spec.get("service")
+  require(component, "Choose a declared --binding or a module with a service")
+  if not ext.enabled(component, item["settingValues"]):
+    return {"skipped": "Disabled by " + component["when"], "results": []}
   require(not spec.get("imports"), "Replay cross-source dependencies on a dedicated bench with those versions installed")
   with tempfile.TemporaryDirectory() as temp:
     base = Path(temp)
@@ -245,8 +264,7 @@ def simulate(args, catalog):
     shutil.copytree(folder(args.id) / "files/extension", dest)
     context = services.Context(base, base, item, [item])
     if args.binding:
-      binding = spec["bindings"][args.binding]
-      callback = getattr(ext.code_module(base, item, [item], "hooks"), hooks.options(binding)["handler"])
+      callback = getattr(ext.code_module(base, item, [item], "hooks"), component["handler"])
     else:
       callback = ext.code_module(base, item, [item], "service").handle
     if args.events:
@@ -257,11 +275,16 @@ def simulate(args, catalog):
       rows = [{"event": name, "data": {"time": 1.0} if name == "tick" else {}} for name in ("startup", "tick")
               if name in spec["service"]["events"]]
     require(0 < len(rows) <= 10000, "Supply 1 to 10000 events with --events")
+    last = {}
+
     def record(row):
+      nonlocal last
       if not args.binding:
         require(row["event"] in spec["service"]["events"], "Undeclared event")
         value = callback(row["event"], row.get("data", {}), context)
-        return {"event": row["event"], "data": services.output(value)}
+        if value is not None:
+          last = copy.deepcopy(services.output(value))
+        return {"event": row["event"], "data": last}
       async def async_next(*a, **kw):
         return row["stock"]
       call = async_next if args.binding.endswith("@async") else lambda *a, **kw: row["stock"]
@@ -274,17 +297,28 @@ def simulate(args, catalog):
 
 def preview(args):
   import html
-  sdk(args.starpilot)
+  ext_api, _ = sdk(args.starpilot)
   from openpilot.starpilot.software.zerog_views import layout
+  from openpilot.starpilot.software.zerog_services import output
   def render():
     item = json.loads((folder(args.id) / "module.json").read_bytes())
     ext = item.get("extension", item.get("port", {}).get("extension", {}))
+    settings = settings_for(item, args.settings)
     values = json.loads(args.data.read_bytes()) if args.data else {}
+    require(isinstance(values, dict), "Use a JSON object or the result of a service replay")
+    samples = values.get("results")
+    if isinstance(samples, list) and samples and isinstance(samples[-1], dict):
+      require("event" in samples[-1], "Use a service replay for --data")
+      values = samples[-1]["data"]
+    values = output(values)
     result = {}
     for device, width, height in (("C3", 2160, 1080), ("C3X", 2160, 1080), ("C4", 536, 240), ("Galaxy", 390, 844)):
       offsets = {}
       body = []
-      for view in ext["views"]:
+      top = 18
+      for view in ext.get("views", []):
+        if not ext_api.enabled(view, settings):
+          continue
         surface = view["surface"]
         if surface.startswith("galaxy") != (device == "Galaxy"):
           continue
@@ -293,8 +327,16 @@ def preview(args):
         index = offsets.get(pos, 0)
         offsets[pos] = index + 1
         if device == "Galaxy":
-          x, y, w, h = 16, 18 + index * 132, width - 32, 116
-          height = max(height, y + h + 18)
+          chart = values.get(view.get("chart"))
+          plot = isinstance(chart, list) and len(chart) > 1
+          link = "Opens " + view["open"] if view.get("open") else ""
+          action = "Action · " + view["action"].replace("_", " ") if view.get("action") else ""
+          caption = "    /    ".join(s for s in (link, action) if s)
+          label = view["id"] + "  ·  " + ("Detail page" if view.get("page") else surface)
+          x, y, w = 16, top, width - 32
+          h = 118 + (76 if plot else 0) + (28 if caption else 0)
+          top += h + 16
+          height = max(height, top)
         else:
           if height <= 300 and surface == "home" and any(v > 0 for k, v in offsets.items() if k != pos and k[0] == "home"):
             continue
@@ -304,17 +346,32 @@ def preview(args):
         color = view.get("accent", "#AB82FF")
         require(re.fullmatch(r"#[a-fA-F0-9]{6}", color), "Invalid accent")
         title = html.escape(view["title"][:24])
-        value = html.escape(str(values.get(view.get("key"), view.get("text", "")))[:24] + view.get("unit", ""))
+        raw = values.get(view["key"], "—") if view.get("key") else view.get("text", "")
+        value = html.escape((str(raw) + view.get("unit", ""))[:24])
+        if device == "Galaxy":
+          body.extend([f'<svg x="{x}" y="{y}" width="{w}" height="{h}" fill="#FAF7FF">',
+                       f'<rect width="{w}" height="{h}" rx="22" fill="#19182C" stroke="#39364F"/>',
+                       f'<text x="21" y="30" font-size="14" fill="{color}">{html.escape(label[:40])}</text>',
+                       f'<text x="21" y="60" font-weight="bold" font-size="20">{title}</text>',
+                       f'<text x="21" y="98" font-size="24">{value}</text>'])
+          if plot:
+            lo, span = min(chart), max(chart) - min(chart) or 1
+            points = " ".join(f"{21 + n * (w-42) / (len(chart)-1):.1f},{171 - 54 * (v-lo)/span:.1f}" for n, v in enumerate(chart))
+            body.append(f'<polyline points="{points}" stroke="{color}" fill="none" stroke-width="3"/>')
+          if caption:
+            body.append(f'<text x="21" y="{h-19}" font-size="15" fill="{color}">{html.escape(caption[:38])}</text>')
+          body.append("</svg>")
+          continue
         size = min(26, int(h * .30))
-        body.extend([f'<g transform="translate({x} {y})" fill="{color}">',
+        body.extend([f'<svg x="{x}" y="{y}" width="{w}" height="{h}" fill="{color}">',
                      f'<rect width="{w}" height="{h}" rx="{h//5}" fill="#19182C"/>',
                      f'<circle cx="{h//2}" cy="{h//2}" r="{h//7}"/>',
                      f'<text x="{h}" y="{h*.42}" font-size="{size}">{title}</text>',
-                     f'<text x="{h}" y="{h*.83}" font-size="{size}" fill="white">{value}</text></g>'])
+                     f'<text x="{h}" y="{h*.83}" font-size="{size}" fill="white">{value}</text></svg>'])
       if body:
         result[device] = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" font-family="sans-serif">' +
                           '<rect width="100%" height="100%" fill="#090914"/>' + "".join(body) + "</svg>")
-    require(result, "No views to preview")
+    require(result, "No enabled views to preview with these settings")
     return result
   frames = render()
   if not args.live:
@@ -334,10 +391,13 @@ def preview(args):
         return
       try:
         panels = "".join(f"<h2>{name}</h2>{svg}" for name, svg in render().items())
-      except (ValueError, OSError, KeyError, TypeError):
-        panels = "Waiting for a valid view…"
+      except (ValueError, OSError, KeyError, TypeError, AttributeError) as error:
+        panels = "<p>" + html.escape(str(error)) + "</p>"
       body = ('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="2">' +
-              '<style>body{background:#111;color:white;font:16px sans-serif}svg{max-height:55vh;max-width:100%}</style>' + panels)
+              '<meta name="viewport" content="width=device-width, initial-scale=1"><title>ZeroG preview</title>' +
+              '<style>body{background:#090914;color:#FAF7FF;font:16px system-ui;margin:0 auto;max-width:1040px;padding:20px}' +
+              'h1{font-size:24px}h2{color:#C2A0FF;font-size:17px}body>svg{display:block;max-width:100%;max-height:78vh;margin:auto}</style>' +
+              '<h1>ZeroG preview</h1>' + panels)
       self.send_response(200)
       self.send_header("Content-Type", "text/html; charset=utf-8")
       self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
@@ -431,6 +491,8 @@ def main():
       p.add_argument("--against", type=Path, action="append", default=[], help="Additional trusted release checkout. Repeat as needed.")
     if cmd == "api":
       p.add_argument("--search", default="")
+    if cmd in ("preview", "simulate", "replay"):
+      p.add_argument("--settings", type=Path, help="JSON setting IDs and values to try instead of their defaults")
     if cmd == "preview":
       p.add_argument("--output", type=Path, default=Path("previews"))
       p.add_argument("--data", type=Path)

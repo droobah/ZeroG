@@ -67,6 +67,15 @@ python3 zerog.py replay "$ID" --events events.jsonl --allow-code
 
 The first command prints a local URL. Save a change and the preview refreshes. Leave off `--live` to save SVG layout sketches for C3, C3X, C4 and Galaxy where applicable. Use `--data values.json` to try your own values. Check on the real screen before you publish. The sketches don't run the comma UI.
 
+Want to see your actual numbers? If you've read the service code and trust it, save the result and open it in the preview.
+
+```sh
+python3 zerog.py simulate "$ID" --allow-code > output.json
+python3 zerog.py preview "$ID" --data output.json --live
+```
+
+The preview uses the last result, including any chart data. To try a switch both ways, put just the settings you're changing in `settings.json` and add `--settings settings.json` to both commands. Use the IDs from `module.json`. Leave a setting out and you get its default.
+
 Simulation sends startup and timer events to a service. For replay, put one JSON object per line with `event` and `data`. For a hook, pass `--binding` and use `args`, `kwargs` and a recorded `stock` result on each line. It compares your return value with the recorded one. That won't test a real vehicle or reproduce side effects. Both commands run Python as you. Only use them with code you've reviewed.
 
 ### Try it on your own comma

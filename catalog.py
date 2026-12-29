@@ -61,6 +61,7 @@ def check_catalog(checkout, index, draft=None):
         # Cross-source code is never fetched or executed by the checker.
         local = json.loads(json.dumps(list(group.values())))
         for entry in local:
+          entry["settingValues"] = {row["id"]: row["default"] for row in entry.get("settings", [])}
           ext = entry.get("port", {}).get("extension", {})
           for pin in ext.pop("imports", {}).values():
             print(f"{name} requires {pin['source']} {pin['version']} on the device")
