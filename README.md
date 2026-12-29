@@ -1,6 +1,6 @@
 # Firestar’s Workshop
 
-This is the example repo that comes with ZeroG. If you removed it, go to **Galaxy → ZeroG → Sources**, pick **GitHub** and enter `firestar5683/main`.
+This is the example repo that comes with ZeroG. If you removed it, go to **Galaxy → ZeroG → Sources**, pick **GitHub** and enter `firestar5683/ZeroG`.
 
 [**Make your own module**](HOWTO.md) · [Instructions for your AI agent](ZEROG_AGENT.md)
 

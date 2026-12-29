@@ -6,7 +6,7 @@ Use this file as the format reference for the user's idea. Work in the user's pa
 
 1. Read the current [installer](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/galaxy/zerog.py), [native staging code](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/software/zerog_native.py) and [examples](https://github.com/firestar5683/ZeroG/tree/main/modules). Capture the StarPilot testing commit you used.
 2. Pick the least invasive format that implements the request. Keep unrelated effects independently installable. Use a unique lowercase ASCII ID. Sad Trombone uses `sad-trombone`. Put the manifest in `modules/<id>/module.json` and all payload files under `modules/<id>/files/`.
-3. Use a GitHub or GitLab repo named `ZeroG` for `username/branch` shorthand. Other repo names work with `owner/repo@branch`. Keep the root `catalog.py` and generated `zerog.json` in the same branch. Edit the catalog name and remove unwanted sample modules.
+3. Give users the GitHub or GitLab path `owner/repo` for the default branch or `owner/repo@branch` for a specific branch. Include any GitLab subgroups. A username alone assumes the repo is named `ZeroG`. Keep the root `catalog.py` and generated `zerog.json` in the same branch. Edit the catalog name and remove unwanted sample modules.
 
 Use [Sad Trombone's manifest](modules/sad-trombone/module.json) as the reference for a sound.
 

@@ -149,7 +149,7 @@ For a port, start with the StarPilot commit you built it from. You can run the s
 
 ## Try it before you post it
 
-Park, open **Galaxy → ZeroG → Sources**, pick GitHub or GitLab and type `your-username/main`. If your repo is named something else, use `your-username/repo-name@main`. Use your actual branch name.
+Park, open **Galaxy → ZeroG → Sources**, pick GitHub or GitLab and type `your-username/repo-name`. That opens the default branch. To try a different one, add `@branch` to the end. You can also paste the repo URL.
 
 Keeping it private? Give your testers read access. Each tester checks **Private repository** and enters their own short-lived token in a direct Galaxy session. Local Galaxy uses HTTP, so use a trusted hotspot or a secure tunnel. Pick just that repo with read access to **Contents** on GitHub or use `read_api` on GitLab. Keep tokens out of the repo, links, screenshots and messages. [How to reconnect or forget a token](https://wiki.firestar.link/testing/usage/zerog/#can-i-use-a-private-repo).
 
@@ -167,7 +167,7 @@ When you bump your module's version, check that list again. We don't want people
 
 ## Want a few people to try it first?
 
-Keep the working version on `main`. Put your test version on a branch called `beta` and have them add `your-username/beta` in Galaxy. Under **Browse**, turn on **Show betas**. Disable the old copy before trying the other branch if they both change the same thing.
+Keep the working version on `main`. Put your test version on a branch called `beta` and have them add `your-username/repo-name@beta` in Galaxy. Under **Browse**, turn on **Show betas**. Disable the old copy before trying the other branch if they both change the same thing.
 
 You can also put `"channel": "beta"` in one module's `module.json`. Versions like `1.1.0-beta.1` count as betas too. When you're ready, publish `1.1.0` on your normal branch and remove the beta field. Don't reuse the same version number.
 
