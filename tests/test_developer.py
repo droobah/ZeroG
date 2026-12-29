@@ -27,6 +27,21 @@ class DeveloperTools(unittest.TestCase):
     self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
     return json.loads(result.stdout or result.stderr)
 
+  def test_radar_api_versions(self):
+    for version, expected in ((1, 7), (2, 11)):
+      key = f"radar{version}"
+      args = ["--radar-api", "2"] if version == 2 else []
+      self.run_tool("create", key, "--kind", "radar", "--platform", "DODGE_INTREPID_2003", "--dashcam", *args)
+      source = (self.repo / "modules" / key / "files/radar.py").read_text()
+      self.assertEqual("fingerprint" in source, version == 2)
+      result = self.run_tool("test", key)
+      self.assertEqual(result["results"][0]["format"], expected)
+    old = self.repo / "old/openpilot/starpilot"
+    old.mkdir(parents=True)
+    (old / "zerog_api.json").write_text('{"Radar":1,"Port":1,"ExternalPort":1}')
+    report = self.run_tool("test", "radar2", "--against", "old", success=False)
+    self.assertIn("Radar API 2", report["results"][-1]["error"])
+
   def test_settings(self):
     settings = self.repo / "settings.json"
     for value in ({"unknown": True}, {"active": 1}):

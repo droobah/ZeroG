@@ -285,19 +285,42 @@ Once people have your package, you can update the list in your repo. You don't n
 
 ## Can I add a radar without editing card.py?
 
-Yes. If StarPilot doesn't have an active radar on that car, use **Radar API 1**. Leave `card.py` alone. All you need to ship is the decoder and your normal package details.
+Yes. If the car doesn't have an active factory radar, all you need is a decoder. Leave `card.py` alone.
 
-1. Keep the usual `id`, `name`, `author`, `description` and `version`. Set `experimental` to `true`. Leave out `base` and `requires`.
-2. In `port`, set `radar` to the number `1`, `platforms` to the supported StarPilot IDs, `dashcam` to the car's Dashcam Mode status and `firmware` to `{}`. Leave out `system`.
-3. Put a class called `Radar` in `files/radar.py`. Its constructor gets `platform` and `settings`. If you need helper files, put them in `files/radar/`. Use relative imports for Python helpers.
-4. Implement `update(self, packets, speed)`. Each packet is a pair of the timestamp in nanoseconds and a list of `(address, data, bus)` frames. Data is bytes and speed is in m/s.
-5. Run `python3 catalog.py --starpilot ../StarPilot`. Check for format 7 or newer. Connect to Galaxy locally and test on a parked bench before sharing anything.
+If you already have a working Radar API 1 module, you can leave it alone too. Use **Radar API 2** if you want to check which CAN IDs the car used at startup or tell someone why their radar isn't working.
 
-Return one list per completed scan. Each track is `(trackId, dRel, yRel, vRel)`. Use a unique unsigned 64-bit ID and keep it with the same object. Distances are in meters from the front bumper and left of center. Relative speed is in m/s. A closing target has negative relative speed.
+```sh
+python3 zerog.py create "$ID" --kind radar --platform "$PLATFORM" --author "$AUTHOR" --radar-api 2
+```
 
-Return `None` while you're waiting for more frames. Return `[]` only when the radar actually finished a scan with no targets. Those are two very different things. Don't keep sending the last scan after the sensor stops talking.
+Use the actual StarPilot platform ID. Repeat `--platform` for each supported car. Add `--dashcam` if the car runs in Dashcam Mode. The starter stays in `searching` until you write the decoder.
 
-ZeroG runs the decoder separately. It accepts up to 128 tracks and faults if it goes 200 ms without a fresh result. It only selects one decoder per vehicle and leaves active factory radar alone. It doesn't add a CAN bus, power the sensor, send setup messages or change Panda. A bad track can affect braking and acceleration. Test dropped frames, stale data, missing hardware, multiple targets and the module disabled.
+1. Put your `Radar` class in `files/radar.py`. Helpers go in `files/radar/`. Use relative imports.
+2. API 2 calls `Radar(platform, settings, fingerprint)`. For each bus, `fingerprint[bus]` maps the CAN IDs seen at startup to their lengths in bytes. The install check passes `{}`. Handle missing buses and IDs. Just because we didn't see an ID at startup doesn't mean it's free. Keep checking the live frames.
+3. Implement `update(self, packets, speed)`. Each packet pairs a timestamp in nanoseconds with a list of `(address, data, bus)` frames. Data is bytes. Speed is in m/s.
+4. Run `python3 zerog.py test "$ID"` and `python3 catalog.py --starpilot "$STARPILOT"`. API 2 needs catalog format 11. Older releases can't read that catalog. If you still need those releases, keep API 1 on a separate branch.
+
+Already have a decoder? Change `port.radar` from `1` to `2` and add the third argument. Keep `experimental` set to `true`, `port.firmware` set to `{}` and leave out `base`, `requires` and `system`. API 1 uses `Radar(platform, settings)`, takes the same packets and supports lists and `None` on format 7 or newer.
+
+**What do I return?**
+
+| What happened | Return |
+| --- | --- |
+| Still putting the scan together | `None` |
+| Finished a scan with no targets | `[]` |
+| Finished a scan with targets | A list of tracks |
+| Waiting for the sensor | `{"status": "searching"}` |
+| The radar is obstructed | `{"status": "blocked", "reason": "Check the sensor cover"}` |
+| The sensor stopped responding | `{"status": "lost"}` |
+| Finished a scan and want to include a reason | `{"status": "active", "tracks": tracks, "reason": "Receiving scans"}` |
+
+Only API 2 accepts a status. Only `active` takes tracks, and it requires them. Each track is `(trackId, dRel, yRel, vRel)`. Use IDs from 0 through 4294967295. Keep the same ID on the same object and never use it twice in a scan. Higher IDs are reserved and API 2 rejects them. Distances are in meters from the front bumper and left of center. Relative speed is in m/s. A closing target has negative relative speed. Send up to 128 tracks.
+
+If you unplug the sensor, don't return `[]`. That tells StarPilot the radar just looked and saw nothing. Don't keep sending the last scan either. A crashed decoder or 200 ms without a fresh report raises a radar fault. There's no automatic switch to vision.
+
+With StarPilot longitudinal control, `searching` and `blocked` use the temporary radar alert. `lost` uses the radar fault. You can include a `reason` of up to 96 printable characters. Open **Galaxy → ZeroG → Installed**, select the module and tap **Refresh** under **Last radar report**. The reason stays there. The driver sees the standard alert.
+
+ZeroG runs one decoder per vehicle in a separate process. It doesn't add a CAN bus, power the sensor, send setup messages or change Panda. A bad track can affect braking and acceleration. Check against a recording and test on a parked bench. Try a missing sensor, dropped frames, ID conflicts, multiple targets and the module disabled.
 
 [Read the decoder interface and checks](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/software/zerog_radar.py).
 

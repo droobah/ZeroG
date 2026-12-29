@@ -39,6 +39,16 @@ RADAR = '''class Radar:
     # No complete scan yet. Never report an empty road without a verified scan.
     return None
 '''
+RADAR2 = '''class Radar:
+  def __init__(self, platform, settings, fingerprint):
+    self.platform = platform
+    self.settings = settings
+    self.fingerprint = fingerprint  # bus -> CAN ID -> length in bytes. Empty during the build check.
+
+  def update(self, packets, speed):
+    # Return a list only for a completed scan. Use None between scans.
+    return {"status": "searching", "reason": "Waiting for the first scan"}
+'''
 UPLOAD = """set -eu
 parked() {
   test "$(cat /data/params/d/IsOffroad)" = 1 && test "$(cat /data/params/d/IsEngaged)" = 0
@@ -74,6 +84,7 @@ def folder(key):
 
 def scaffold(args):
   key, kind = args.id, args.kind
+  require(kind == "radar" or args.radar_api is None, "Use --radar-api with --kind radar")
   dest = folder(key)
   require(not dest.exists(), f"{dest} already exists")
   if kind == "system":
@@ -93,8 +104,8 @@ def scaffold(args):
     files["models.json"] = dumps({"repository": args.repository})
   elif kind == "radar":
     require(args.platform, "Specify the real --platform for this decoder")
-    item["port"] = {"platforms": args.platform, "radar": 1, "dashcam": args.dashcam, "firmware": {}}
-    files["radar.py"] = RADAR
+    item["port"] = {"platforms": args.platform, "radar": args.radar_api or 1, "dashcam": args.dashcam, "firmware": {}}
+    files["radar.py"] = RADAR2 if args.radar_api == 2 else RADAR
   else:
     ext = item["extension"] = {"version": 1, "access": []}
     if kind == "library":
@@ -569,6 +580,7 @@ def main():
       p.add_argument("id")
     if cmd == "create":
       p.add_argument("--kind", choices=KINDS, default="widget")
+      p.add_argument("--radar-api", type=int, choices=(1, 2), help="Use 2 for startup CAN IDs and sensor status")
       p.add_argument("--name")
       p.add_argument("--author", default="Developer")
       p.add_argument("--target")

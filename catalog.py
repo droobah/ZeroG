@@ -33,13 +33,14 @@ def release_api(checkout, modules):
   for item in modules:
     port = item.get("port", {})
     hooks = "Hooks2" if port.get("hooks") == 2 else "Hooks"
+    radar = "Radar2" if port.get("radar") == 2 else "Radar"
     needs = {"Extensions": port.get("extension"), hooks: port.get("hooks"),
-             "System": port.get("system"), "Radar": port.get("radar"), "ExternalPort": port,
+             "System": port.get("system"), radar: port.get("radar"), "ExternalPort": port,
              "Relationships": item.get("depends") or item.get("conflicts"), "StarBoard": item.get("starboard"),
              "RequiredProvider": item.get("requiredProvider")}
     for name, used in needs.items():
       if used and api.get(name) != 1:
-        feature = "Hooks API 2" if name == "Hooks2" else f"{name} API 1"
+        feature = f"{name[:-1]} API 2" if name in ("Hooks2", "Radar2") else f"{name} API 1"
         raise ValueError(f"{item['id']} requires {feature}. This checkout doesn't support it.")
   return api
 
@@ -286,10 +287,10 @@ def add_module(manifest):
       index["format"] = max(index["format"], 9 if port["hooks"] == 2 else 8)
     if radar:
       fields.add("radar")
-      if (type(port["radar"]) is not int or port["radar"] != 1 or system or item.get("requires") or item.get("base")
+      if (type(port["radar"]) is not int or port["radar"] not in (1, 2) or system or item.get("requires") or item.get("base")
           or port.get("firmware") or not (files / "radar.py").is_file()):
-        raise ValueError(f"Use radar.py and Radar API 1 without release pins or firmware in {manifest}")
-      index["format"] = max(7, index["format"])
+        raise ValueError(f"Use radar.py and Radar API 1 or 2 without release pins or firmware in {manifest}")
+      index["format"] = max(11 if port["radar"] == 2 else 7, index["format"])
     if system and "safetyMode" in port:
       fields.add("safetyMode")
       mode = port["safetyMode"]
