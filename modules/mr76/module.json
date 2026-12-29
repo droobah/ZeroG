@@ -1,0 +1,126 @@
+{
+  "id": "mr76",
+  "name": "Nanoradar MR76",
+  "version": "0.1.0",
+  "author": "droobah",
+  "description": "Adds a Nanoradar MR76 77 GHz radar to a 2018–2021 Chevrolet Bolt with no factory radar. Starts in Passive, which checks the radar without affecting driving.",
+  "experimental": true,
+  "port": {
+    "platforms": [
+      "CHEVROLET_BOLT_CC_2018_2021"
+    ],
+    "radar": 2,
+    "dashcam": false,
+    "firmware": {}
+  },
+  "notes": "Experimental and not yet driven. Needs an MR76 wired to a free CAN bus. In Active, losing the radar disengages StarPilot; there is no switch to vision. Change settings while parked, then restart.",
+  "settings": [
+    {
+      "id": "mode",
+      "label": "Mode",
+      "type": "select",
+      "default": "Passive",
+      "description": "Passive checks the radar and shows its health here, but sends nothing to StarPilot. Active lets it affect braking and acceleration, and losing the radar disengages.",
+      "choices": [
+        "Passive",
+        "Active"
+      ]
+    },
+    {
+      "id": "bus",
+      "label": "CAN Bus",
+      "type": "select",
+      "default": "1",
+      "description": "The comma CAN bus the radar is wired to. Bus 1 is free on the 2018–2021 Bolt with a GM camera harness.",
+      "choices": [
+        "0",
+        "1",
+        "2"
+      ]
+    },
+    {
+      "id": "sensorId",
+      "label": "Sensor ID",
+      "type": "slider",
+      "default": 0,
+      "description": "The ID stored in the radar. New radars use 0. This doesn't change the radar.",
+      "min": 0,
+      "max": 7,
+      "step": 1
+    },
+    {
+      "id": "longOffsetCm",
+      "label": "Forward Offset (cm)",
+      "type": "slider",
+      "default": 0,
+      "description": "From the front bumper to the radar. Negative if the radar sits behind the bumper face.",
+      "min": -300,
+      "max": 100,
+      "step": 1
+    },
+    {
+      "id": "latOffsetCm",
+      "label": "Left Offset (cm)",
+      "type": "slider",
+      "default": 0,
+      "description": "From the car's centerline to the radar. Negative if the radar is right of center.",
+      "min": -100,
+      "max": 100,
+      "step": 1
+    },
+    {
+      "id": "yawTenths",
+      "label": "Yaw (tenths of a degree)",
+      "type": "slider",
+      "default": 0,
+      "description": "How far the radar points left of straight ahead. 10 means 1 degree. Negative means right.",
+      "min": -50,
+      "max": 50,
+      "step": 1
+    },
+    {
+      "id": "upsideDown",
+      "label": "Mounted Upside Down",
+      "type": "toggle",
+      "default": false,
+      "description": "Turn on if the connector is on the right, seen from behind the radar looking forward."
+    },
+    {
+      "id": "maxLatCm",
+      "label": "Maximum Side Distance (cm)",
+      "type": "slider",
+      "default": 600,
+      "description": "Ignore objects farther than this to either side of the car's centerline.",
+      "min": 200,
+      "max": 2000,
+      "step": 50
+    },
+    {
+      "id": "rcsMin",
+      "label": "Minimum Reflection (dBsm)",
+      "type": "slider",
+      "default": 0,
+      "description": "Ignore weaker reflections. Lower values keep more small objects and clutter.",
+      "min": -64,
+      "max": 63,
+      "step": 1
+    },
+    {
+      "id": "rcsMax",
+      "label": "Maximum Reflection (dBsm)",
+      "type": "slider",
+      "default": 30,
+      "description": "Ignore stronger reflections. Large trucks and signs reflect the most.",
+      "min": -64,
+      "max": 63,
+      "step": 1
+    },
+    {
+      "id": "dropOncoming",
+      "label": "Ignore Oncoming Traffic",
+      "type": "toggle",
+      "default": false,
+      "description": "Leave off unless you've checked it on a Passive drive. The radar doesn't know the car's speed, so it may label slower cars ahead as oncoming."
+    }
+  ]
+}
