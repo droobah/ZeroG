@@ -56,7 +56,9 @@ For a port, start with the StarPilot commit you built it from. You can run the s
 
 ## Try it before you post it
 
-Park, open **Galaxy → ZeroG → Sources**, pick GitHub or GitLab and type `your-username/main`. If your repo is named something else, use `your-username/repo-name@main`. Use your actual branch name. The repo has to be public.
+Park, open **Galaxy → ZeroG → Sources**, pick GitHub or GitLab and type `your-username/main`. If your repo is named something else, use `your-username/repo-name@main`. Use your actual branch name.
+
+Keeping it private? Give your testers read access. Each tester checks **Private repository** and enters their own short-lived token in a direct Galaxy session. Local Galaxy uses HTTP, so use a trusted hotspot or a secure tunnel. Pick just that repo with read access to **Contents** on GitHub or use `read_api` on GitLab. Keep tokens out of the repo, links, screenshots and messages. [How to reconnect or forget a token](https://wiki.firestar.link/testing/usage/zerog/#can-i-use-a-private-repo).
 
 Open your module. Check the owner, the files and the version. Install it, disable it and make sure you get your old sound back. If somebody else forks your repo they can leave your name in the author field. Check who's actually hosting it before you install anything.
 
@@ -78,7 +80,7 @@ You can also put `"channel": "beta"` in one module's `module.json`. Versions lik
 
 If something's still a little sketchy, put `"experimental": true` in the manifest and explain why in `notes`. That's a separate warning. You can have an experimental module on either channel. Run `python3 catalog.py` and commit the new index with your changes.
 
-Open your module and tap **Share package**. The other person can paste the link in **Add source**. It points to that specific copy. If you've pushed again and they can't find that revision, send a fresh link.
+For a public repo, open your module and tap **Share package**. The other person can paste the link in **Add source**. It points to that specific copy. If you've pushed again and they can't find that revision, send a fresh link.
 
 ## What else can I put in files/?
 
@@ -133,7 +135,7 @@ Yes. If you keep a copy of a whole file in your repo because you wanted to chang
 1. Find the Python file that **defines** the function. Use its import name, leave off `.py` and put a colon before the function name. For a method, include the class. Use `openpilot.…:function`, `openpilot.…:Class.method` or `opendbc.car.…:Class.method`. Replace the dots and names with the ones you found.
 2. In `module.json`, keep the usual ID, name, version, author and description. Set `experimental` to `true`. Add a `hooks` object. Each key is a target from step 1 and its value is the name of your function in `files/hooks.py`. Leave out `base`, `requires` and `port`.
 3. Put your code in `files/hooks.py`. That one file can handle up to 64 targets. You can include pictures too. Keep setup at the top of the file to a minimum. ZeroG loads the file once to check it during installation and again when StarPilot imports a target.
-4. Run `python3 catalog.py --starpilot ../StarPilot` against a clean checkout you trust. Look for `"Hooks":1` in [the release's API list](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/zerog_api.json). A hook makes the whole catalog format 8. If you still support older installs, put it on a separate branch.
+4. Run `python3 catalog.py --starpilot ../StarPilot` against a clean checkout you trust. Look for `"Hooks":1` in [the release's API list](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/zerog_api.json). Basic hooks make the whole catalog format 8. [Hooks API 2](#hooks-api-2) uses format 9. If you still support older installs, put it on a separate branch.
 5. Commit the module and `zerog.json`. Install it over a direct Galaxy connection, restart while parked and check the result with your module on and off.
 
 Here's the starting point for a handler. Use the name you put in `hooks`. This passes everything through unchanged.
@@ -147,11 +149,38 @@ Change the arguments before the call or work with what comes back. You can retur
 
 `settings` holds [your module's settings](#where-do-the-toggles-go) at startup. Give people switches for things they might want separately. When a switch is off, return `next_call(*args, **kwargs)` straight away.
 
-If two modules hook the same function, the last one installed runs first. If it calls through, the earlier one runs next. An exception in your handler takes that hook out of the chain for the rest of that process. If the original ran, ZeroG keeps its result. It won't run it a second time. Errors from the original still get through.
+By default, the last module installed runs first. If it calls through, the earlier one runs next. An exception in your handler takes that hook out of the chain for the rest of that process. If the original ran, ZeroG keeps its result. It won't run it a second time. Errors from the original still get through.
 
-Use regular Python functions, instance methods, static methods or class methods. Async functions, generators, properties, other decorators, special methods and native code aren't supported. Some files are reserved, including ZeroG, the updater, manager and Panda verification. [Check the loader and target rules](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/software/zerog_hooks.py).
+Use regular Python functions, instance methods, static methods or class methods. Use API 2 for async functions and properties. You can't hook generators, arbitrary decorators, special methods or native code. Some files are reserved, including ZeroG, the updater, manager and Panda verification. [Check the loader and target rules](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/software/zerog_hooks.py).
 
-Your code runs inside StarPilot with the same access. Keep downloads, disk access and waits out of the call. A hook that hangs can hang the whole process. Test with another module wrapping the same function. An update that removes your target stops before it switches over. If the name stays the same but the meaning changes, you'll need to catch that in testing.
+Your code runs inside StarPilot with the same access. Keep downloads, disk access and waits out of the call. A hook that hangs can hang the whole process. Test with another module wrapping the same function. An update that removes a required target stops before it switches over. If the name stays the same but the meaning changes, you'll need to catch that in testing.
+
+### Hooks API 2
+
+If all you're doing is wrapping a regular function, keep using the short form. You can mix both forms in one module. The generator picks API 2 when you use an option or a suffix below. Check for `"Hooks2":1` in the release's API list. Older builds can't read a format 9 catalog.
+
+You can replace a handler name in `hooks` with an object like this. Use your own function name and the ID of a toggle you declared in `settings`.
+
+```json
+{"handler": "handler", "when": "toggle_id", "optional": true, "priority": 0}
+```
+
+Only `handler` is required.
+
+- `when` leaves the hook out at startup if the toggle is off. Restart after changing it.
+- `optional` lets the rest of your module run if that target is missing. ZeroG checks again on the next build. It still stops if every target is missing, a required one is gone, or a definition has changed to an unsupported kind. Run the catalog check against both releases. It'll list any targets it skipped.
+- `priority` is a whole number from −100 to 100. Higher goes first. The default is 0. A tie goes to the last module installed. Open **Installed → your module → Hook order on next start** in Galaxy to check it.
+
+To read a property, append `@get` to the target, as in `openpilot.…:Class.property_name@get`. For writes use `@set`. They take separate handlers. A getter receives the instance. A setter receives the instance and the new value. Keep the other accessor working.
+
+Append `@async` to an async function or method. Use an async handler and await the next call right there.
+
+```python
+async def handler(next_call, settings, *args, **kwargs):
+  return await next_call(*args, **kwargs)
+```
+
+Don't save the call for later or start another task with it. Check cancellation and errors too.
 
 ## I just want to add my models
 

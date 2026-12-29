@@ -64,8 +64,9 @@ def check_catalog(checkout, index, draft=None):
           raise ValueError("Use a StarPilot release with combined ZeroG builds for these dependencies")
         if item["kind"] == "Port":
           api = json.loads((checkout / zg.compat.API).read_bytes())
-          if item["port"].get("hooks") and api.get("Hooks") != 1:
-            raise ValueError("Use a StarPilot release with Hooks API 1")
+          hooks = item["port"].get("hooks")
+          if hooks and api.get("Hooks" if hooks == 1 else "Hooks2") != 1:
+            raise ValueError(f"Use a StarPilot release with Hooks API {hooks}")
           if item["port"].get("radar") and api.get("Radar") != 1:
             raise ValueError("Use a StarPilot release with Radar API 1")
           if item["base"] != src.revision(checkout, "HEAD") and (api.get("SystemRebuild") != 1 or not zg.compat.rebuildable(item)):
@@ -84,7 +85,9 @@ def check_catalog(checkout, index, draft=None):
           if item["kind"] == "Port":
             getattr(src, "validate_payload", src.validate_text)(path, raw)
             if item["port"].get("hooks"):
-              zg.native.zerog_hooks.check(item["port"]["targets"], raw, lambda target: (checkout / target).read_bytes())
+              skipped = zg.native.zerog_hooks.check(item["port"]["targets"], raw, lambda target: (checkout / target).read_bytes())
+              for target in skipped or ():
+                print(f"{name} skips optional target {target} on this release")
               continue
             if item["port"].get("radar"):
               continue
@@ -193,7 +196,9 @@ def add_module(manifest):
   if "hooks" in item:
     if "port" in item:
       raise ValueError(f"Use hooks or port, not both in {manifest}")
-    item["port"] = {"hooks": 1, "targets": item.pop("hooks"), "platforms": [], "dashcam": False, "firmware": {}}
+    targets = item.pop("hooks")
+    advanced = isinstance(targets, dict) and any("@" in k or isinstance(v, dict) for k, v in targets.items())
+    item["port"] = {"hooks": 2 if advanced else 1, "targets": targets, "platforms": [], "dashcam": False, "firmware": {}}
   if "port" in item:
     port = item["port"]
     system = isinstance(port, dict) and port.get("system") is True
@@ -203,11 +208,20 @@ def add_module(manifest):
     if hooks:
       fields.update(("hooks", "targets"))
       targets = port.get("targets")
-      if (type(port["hooks"]) is not int or port["hooks"] != 1 or system or radar or item.get("requires") or item.get("base") or
+      if (type(port["hooks"]) is not int or port["hooks"] not in (1, 2) or system or radar or item.get("requires") or item.get("base") or
           port.get("platforms") or port.get("dashcam") or port.get("firmware") or type(targets) is not dict or not 1 <= len(targets) <= 64 or
-          any(not isinstance(v, str) or not v.isidentifier() or ":" not in k for k, v in targets.items())):
-        raise ValueError(f"Use Hooks API 1 with a target-to-handler mapping and no release pins or firmware in {manifest}")
-      index["format"] = 8
+          any(":" not in k for k in targets)):
+        raise ValueError(f"Use a target-to-handler mapping and no release pins or firmware in {manifest}")
+      toggles = {row["id"] for row in item.get("settings", []) if row["type"] == "toggle"}
+      for target, value in targets.items():
+        opts = {"handler": value} if isinstance(value, str) else value
+        if (type(opts) is not dict or opts.keys() - {"handler", "priority", "optional", "when"} or
+            not isinstance(opts.get("handler"), str) or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,79}", opts["handler"]) or
+            not re.fullmatch(r"[^@]+(?:@(get|set|async))?", target) or type(opts.get("optional", False)) is not bool or
+            type(opts.get("priority", 0)) is not int or abs(opts.get("priority", 0)) > 100 or
+            ("when" in opts and opts["when"] not in toggles) or (port["hooks"] == 1 and ("@" in target or not isinstance(value, str)))):
+          raise ValueError(f"Invalid hook declaration for {target} in {manifest}")
+      index["format"] = max(index["format"], 9 if port["hooks"] == 2 else 8)
     if radar:
       fields.add("radar")
       if (type(port["radar"]) is not int or port["radar"] != 1 or system or item.get("requires") or item.get("base")
