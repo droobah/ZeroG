@@ -1,13 +1,13 @@
 """Set STARPILOT to a trusted release checkout, then run python3 -m unittest discover -s tests."""
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 
 class DeveloperTools(unittest.TestCase):
@@ -22,10 +22,10 @@ class DeveloperTools(unittest.TestCase):
     self.run_tool("create", "dashboard", "--kind", "dashboard")
 
   def run_tool(self, *args, success=True):
-    result = subprocess.run([sys.executable, "-B", "zerog.py", *args], cwd=self.repo, timeout=30, capture_output=True, text=True,
+    result = subprocess.run([sys.executable, "-B", "zerog.py", *args], cwd=self.repo, timeout=30, capture_output=True, text=True, check=False,
                             env=dict(os.environ, STARPILOT=str(self.checkout)))
     self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
-    return json.loads(result.stdout if success else result.stderr)
+    return json.loads(result.stdout or result.stderr)
 
   def test_settings(self):
     settings = self.repo / "settings.json"
@@ -57,3 +57,134 @@ class DeveloperTools(unittest.TestCase):
     (self.repo / "events.jsonl").write_text('{"event":"startup"}\n{"event":"tick"}\n')
     result = self.run_tool("replay", "dashboard", "--allow-code", "--events", "events.jsonl")
     self.assertEqual([row["data"]["value"] for row in result["results"]], ["startup", "tick"])
+
+  def test_focus_includes_dependencies_and_ignores_unrelated_drafts(self):
+    import zipfile
+
+    self.run_tool("create", "base", "--kind", "library")
+    self.run_tool("create", "shared", "--kind", "library")
+    self.run_tool("create", "draft")
+    for name, dep in (("dashboard", "shared"), ("shared", "base")):
+      path = self.repo / "modules" / name / "module.json"
+      path.write_text(json.dumps(dict(json.loads(path.read_bytes()), depends={dep: "0.1.0"})))
+    (self.repo / "modules/draft/module.json").write_text("{")
+    catalog = self.repo / "zerog.json"
+    catalog.write_text("untouched")
+    result = self.run_tool("test", "dashboard")
+    self.assertEqual(result["results"][0]["packages"], ["base", "dashboard", "shared"])
+    self.run_tool("simulate", "dashboard", "--allow-code")
+    self.run_tool("install", "dashboard", "--output", "upload.zip")
+    with zipfile.ZipFile(self.repo / "upload.zip") as archive:
+      self.assertFalse(any("/draft/" in f for f in archive.namelist()))
+      self.assertEqual([m["id"] for m in json.loads(archive.read("zerog.json"))["modules"]], ["base", "dashboard", "shared"])
+    self.assertEqual(catalog.read_text(), "untouched")
+    all_modules = self.run_tool("test", success=False)
+    self.assertIn("draft", all_modules["results"][0]["error"])
+
+  def test_focus_never_omits_required_packages(self):
+    manifest = self.repo / "modules/dashboard/module.json"
+    manifest.write_text(json.dumps(dict(json.loads(manifest.read_bytes()), depends={"missing": "1.0.0"})))
+    result = self.run_tool("test", "dashboard", success=False)
+    self.assertIn("missing", result["results"][0]["error"])
+    self.run_tool("install", "dashboard", "--output", "partial.zip", success=False)
+    self.assertFalse((self.repo / "partial.zip").exists())
+
+  def test_release_checks_keep_going_and_explain_missing_support(self):
+    old = self.repo / "old/openpilot/starpilot"
+    old.mkdir(parents=True)
+    result = self.run_tool("test", "dashboard", "--against", "old", "--against", str(self.checkout), success=False)
+    self.assertEqual([check["ok"] for check in result["results"]], [True, False, True])
+    self.assertIn("ZeroG", result["results"][1]["error"])
+    (old / "zerog_api.json").write_text('{"Port": 1, "ExternalPort": 1}')
+    result = self.run_tool("test", "--against", "old", success=False)
+    self.assertIn("dashboard", result["results"][1]["error"])
+    self.assertIn("Extensions", result["results"][1]["error"])
+
+  def test_service_prints_do_not_corrupt_preview_data(self):
+    service = self.repo / "modules/dashboard/files/extension/service.py"
+    service.write_text('print("loading")\ndef handle(event, data, context):\n  print(event)\n  return {"value": 1}\n')
+    result = self.run_tool("simulate", "dashboard", "--allow-code")
+    self.assertEqual(result["results"][-1]["data"], {"value": 1})
+
+  def test_binding_and_direct_hook_preserve_recorded_stock(self):
+    target = "openpilot.starpilot.ui.brand:home_description"
+    self.run_tool("create", "ui", "--kind", "hook", "--target", target)
+    folder = self.repo / "modules/ui"
+    manifest = folder / "module.json"
+    item = json.loads(manifest.read_bytes())
+    self.assertEqual(item["extension"]["access"], ["python"])
+    hook = folder / "files/extension/hooks.py"
+    hook.write_text('def apply(next_call, settings, *args, **kwargs):\n  d = next_call(*args, **kwargs)\n  d["label"] = "edited"\n  return d\n')
+    (self.repo / "events").write_text('{"stock": {"label": "original"}}\n')
+    for direct in (False, True):
+      if direct:
+        item["hooks"] = item.pop("extension")["bindings"]
+        manifest.write_text(json.dumps(item))
+        hook.rename(folder / "files/hooks.py")
+      data = self.run_tool("replay", "ui", "--binding", target, "--events", "events", "--allow-code")
+      self.assertEqual(data["results"], [{"stock": {"label": "original"}, "result": {"label": "edited"}, "changed": True}])
+
+  def test_replay_cannot_call_original_twice(self):
+    self.run_tool("create", "wrapper", "--kind", "starport")
+    hook = self.repo / "modules/wrapper/files/extension/hooks.py"
+    hook.write_text('def apply(next_call, settings, *args, **kwargs):\n  next_call()\n  return next_call()\n')
+    (self.repo / "rows").write_text('{"stock": 0}\n')
+    result = self.run_tool("replay", "wrapper", "--binding", "starport.distance", "--events", "rows", "--allow-code", success=False)
+    self.assertIn("only once", result["error"])
+
+  def test_skipped_binding_cannot_report_a_successful_replay(self):
+    target = "openpilot.starpilot.ui.brand:absent"
+    self.run_tool("create", "optional", "--kind", "starport")
+    folder = self.repo / "modules/optional"
+    manifest = folder / "module.json"
+    item = json.loads(manifest.read_bytes())
+    item["extension"]["bindings"][target] = {"handler": "apply", "optional": True}
+    manifest.write_text(json.dumps(item))
+    (folder / "files/extension/hooks.py").write_text('raise RuntimeError()\ndef apply(next_call, settings, *args, **kwargs):\n  return True\n')
+    (self.repo / "rows").write_text('{"stock": false}\n')
+    for direct in (False, True):
+      if direct:
+        item["hooks"] = {target: {"handler": "apply", "optional": True}, "openpilot.starpilot.ui.brand:home_description": "apply"}
+        del item["extension"]
+        manifest.write_text(json.dumps(item))
+        (folder / "files/extension/hooks.py").rename(folder / "files/hooks.py")
+      result = self.run_tool("replay", "optional", "--binding", target, "--events", "rows", "--allow-code")
+      self.assertIn(target, result["skipped"])
+      self.assertEqual(result["results"], [])
+
+  def test_validation_is_read_only_even_with_selected_ids(self):
+    catalog = self.repo / "zerog.json"
+    catalog.write_text("untouched")
+    (self.repo / "modules/dashboard/files/extension/service.py").write_text(
+      'raise RuntimeError()\ndef handle(event, data, context):\n  return None\n')
+    requests = [{"method": "tools/call", "id": i, "jsonrpc": "2.0", "params": {"name": "validate", "arguments": {"ids": ids}}}
+                for i, ids in enumerate((["dashboard"], ["../dashboard"], "dashboard", ["dashboard"] * 65))]
+    result = subprocess.run([sys.executable, "-B", "zerog.py", "mcp"], cwd=self.repo, timeout=30, check=True, text=True, capture_output=True,
+                            input="".join(json.dumps(request) + "\n" for request in requests))
+    replies = [json.loads(line) for line in result.stdout.splitlines()]
+    self.assertFalse(replies[0]["result"]["isError"])
+    self.assertEqual(len(replies), len(requests))
+    for reply in replies[1:]:
+      self.assertIn("error", reply)
+    refused = subprocess.run([sys.executable, "-B", "catalog.py", "--only", "dashboard"], cwd=self.repo, timeout=30, check=False,
+                             capture_output=True, text=True)
+    self.assertNotEqual(refused.returncode, 0)
+    self.assertIn("--check", refused.stderr)
+    self.assertEqual(catalog.read_text(), "untouched")
+
+  def test_api_lists_only_usable_starters_on_an_older_checkout(self):
+    old = self.repo / "old/openpilot/starpilot"
+    old.mkdir(parents=True)
+    (old / "zerog_api.json").write_text('{"Theme":1,"StarBoard":1,"Radar":1}')
+    result = self.run_tool("api", "--starpilot", "old")
+    self.assertEqual(result["templates"], ["theme", "radar"])
+    self.assertEqual(result["bindings"], {})
+
+  def test_invalid_sample_names_line_before_loading_service(self):
+    service = self.repo / "modules/dashboard/files/extension/service.py"
+    service.write_text('raise RuntimeError()\ndef handle(event, data, context):\n  return None\n')
+    for bad in ("{", "[]", '{"event":"unknown"}'):
+      (self.repo / "events").write_text('{"event":"startup"}\n\n' + bad + "\n")
+      error = self.run_tool("replay", "dashboard", "--events", "events", "--allow-code", success=False)
+      self.assertIn("events line 3", error["error"])
+      self.assertNotIn("RuntimeError", error["error"])

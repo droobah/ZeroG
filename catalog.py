@@ -20,9 +20,34 @@ def tools(checkout):
   return zg, src
 
 
+def release_api(checkout, modules):
+  path = checkout / "openpilot/starpilot/zerog_api.json"
+  if not checkout.is_dir():
+    raise ValueError(f"StarPilot checkout not found at {checkout}")
+  if not path.is_file():
+    raise ValueError("This checkout has no ZeroG API. Choose a release with ZeroG support.")
+  api = json.loads(path.read_bytes())
+  if type(api) is not dict or any(type(v) is not int for v in api.values()):
+    raise ValueError("Invalid ZeroG API list in this checkout")
+  # Older readers reject the whole catalog before identifying the unsupported module.
+  for item in modules:
+    port = item.get("port", {})
+    hooks = "Hooks2" if port.get("hooks") == 2 else "Hooks"
+    needs = {"Extensions": port.get("extension"), hooks: port.get("hooks"),
+             "System": port.get("system"), "Radar": port.get("radar"), "ExternalPort": port,
+             "Relationships": item.get("depends") or item.get("conflicts"), "StarBoard": item.get("starboard"),
+             "RequiredProvider": item.get("requiredProvider")}
+    for name, used in needs.items():
+      if used and api.get(name) != 1:
+        feature = "Hooks API 2" if name == "Hooks2" else f"{name} API 1"
+        raise ValueError(f"{item['id']} requires {feature}. This checkout doesn't support it.")
+  return api
+
+
 def check_catalog(checkout, index, draft=None):
   from graphlib import CycleError, TopologicalSorter
 
+  api = release_api(checkout, index["modules"])
   zg, src = tools(checkout)
   source = {"host": "github", "project": "local", "commit": "0" * 40, "branch": "main"}
   prefix = zg.raw_url(source, "")
@@ -66,23 +91,14 @@ def check_catalog(checkout, index, draft=None):
           for pin in ext.pop("imports", {}).values():
             print(f"{name} requires {pin['source']} {pin['version']} on the device")
         zg.resolve(local)
-        if (sum(p["kind"] == "Port" for p in group.values()) > 1 and
-            json.loads((checkout / zg.compat.API).read_bytes()).get("CombinedPorts") != 1):
+        if sum(p["kind"] == "Port" for p in group.values()) > 1 and api.get("CombinedPorts") != 1:
           raise ValueError("Use a StarPilot release with combined ZeroG builds for these dependencies")
         if item["kind"] == "Port":
-          api = json.loads((checkout / zg.compat.API).read_bytes())
           if item["port"].get("extension"):
-            if api.get("Extensions") != 1:
-              raise ValueError("Use a StarPilot release with Extensions API 1")
             folder = draft if draft and draft.name == name else root / "modules" / name
             plan = zg.native.extensions.check(item, folder / "files/extension", lambda target: (checkout / target).read_bytes())
             for target in plan["skipped"]:
               print(f"{name} skips optional target {target} on this release")
-          hooks = item["port"].get("hooks")
-          if hooks and api.get("Hooks" if hooks == 1 else "Hooks2") != 1:
-            raise ValueError(f"Use a StarPilot release with Hooks API {hooks}")
-          if item["port"].get("radar") and api.get("Radar") != 1:
-            raise ValueError("Use a StarPilot release with Radar API 1")
           if item["base"] != src.revision(checkout, "HEAD") and (api.get("SystemRebuild") != 1 or not zg.compat.rebuildable(item)):
             raise ValueError("Rebuild this port for the target StarPilot commit")
           zg.check_inputs(item)
@@ -137,6 +153,8 @@ def check_catalog(checkout, index, draft=None):
               src.validate_text(path, raw)
           else:
             zg.validate_asset(path, raw, Path(temp), lambda: True)
+      except ModuleNotFoundError:
+        raise
       except Exception as e:
         raise ValueError(f"{name}: {e}") from e
       print(f"{name} {item['version']} passed local checks")
@@ -178,13 +196,17 @@ def system_module(args, temp):
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--check", action="store_true", help="Validate without writing the catalog")
+parser.add_argument("--only", action="append", metavar="ID", help="Check or emit one module and its dependencies. Repeat for more.")
 parser.add_argument("--emit", action="store_true", help="Write only the generated catalog to stdout")
 parser.add_argument("--starpilot", type=Path, help="Check against a trusted local StarPilot checkout before writing the catalog")
+parser.add_argument("--draft", action="store_true", help="Create just the System module and leave zerog.json alone")
 parser.add_argument("--system", metavar="ID", help="Create a new System module from committed changes without modifying your branch")
 parser.add_argument("--from", dest="revision", metavar="REF", help="Feature branch or commit available in the trusted StarPilot checkout")
 parser.add_argument("--platform", action="append", default=[], help="A vehicle to check, repeat for each supported platform")
 parser.add_argument("--dashcam", action="store_true", help="Require Dashcam Mode for the listed vehicles")
 args = parser.parse_args()
+if args.only and not (args.emit or args.check):
+  parser.error("Use --only with --emit or --check. Always publish the complete catalog.")
 if args.starpilot:
   args.starpilot = args.starpilot.resolve()
 if args.system is not None:
@@ -192,7 +214,7 @@ if args.system is not None:
     parser.error("Use --system separately from --check and --emit")
   if not args.starpilot or not args.revision:
     parser.error("Use --system ID with --starpilot PATH and --from REF")
-elif args.revision or args.platform or args.dashcam:
+elif args.revision or args.platform or args.dashcam or args.draft:
   parser.error("Use --system ID with these options")
 root = Path(__file__).resolve().parent
 if (root / "modules").is_symlink():
@@ -204,8 +226,11 @@ def add_module(manifest):
   files = manifest.parent / "files"
   if files.is_symlink() or manifest.is_symlink() or manifest.parent.is_symlink():
     raise ValueError(f"Symlinks are unsupported in {manifest}")
-  item = json.loads(manifest.read_text())
-  if manifest.parent.name != item["id"]:
+  try:
+    item = json.loads(manifest.read_text())
+  except json.JSONDecodeError as error:
+    raise ValueError(f"{manifest.parent.name}/module.json line {error.lineno} column {error.colno}: {error.msg}") from error
+  if not isinstance(item, dict) or manifest.parent.name != item.get("id"):
     raise ValueError(f"Folder and ID must match for {manifest}")
   tested = item.get("testedOn", [])
   if (type(tested) is not list or len(tested) > 32 or
@@ -332,6 +357,26 @@ def add_module(manifest):
   if "starboard" in item and {f["path"] for f in item["files"] if not f["path"].startswith("pictures/")} != {"theme.json"}:
     raise ValueError(f"Keep only theme.json and optional pictures with a StarBoard theme in {manifest}")
   index["modules"].append(item)
+  return item.get("depends", {})
+
+
+def collect(manifests, ids):
+  available = {path.parent.name: path for path in manifests}
+  pending = list(ids or available)
+  seen = set()
+  while pending:
+    key = pending.pop()
+    if key in seen:
+      continue
+    if key not in available:
+      raise ValueError(f"Unknown module or missing dependency: {key}")
+    seen.add(key)
+    if len(seen) > 64:
+      raise ValueError("Keep the catalog to 64 modules or fewer")
+    dependencies = add_module(available[key])
+    if ids:
+      pending.extend(dependencies)
+  index["modules"].sort(key=lambda item: item["id"])
 
 with tempfile.TemporaryDirectory(dir=None if args.emit or args.check else root) as tmp:
   temp = Path(tmp)
@@ -341,8 +386,7 @@ with tempfile.TemporaryDirectory(dir=None if args.emit or args.check else root) 
     if args.system is not None:
       draft = system_module(args, temp)
       manifests.append(draft / "module.json")
-    for manifest in sorted(manifests, key=lambda path: path.parent.name):
-      add_module(manifest)
+    collect(manifests, [args.system] if args.draft else args.only)
     raw = (json.dumps(index, indent=2, ensure_ascii=False) + "\n").encode()
     if not 1 <= len(index["modules"]) <= 64 or len(raw) > 256 * 1024:
       parser.error("Keep the catalog between 1 and 64 modules and at most 256 KiB")
@@ -350,20 +394,28 @@ with tempfile.TemporaryDirectory(dir=None if args.emit or args.check else root) 
       import contextlib
       with contextlib.redirect_stdout(sys.stderr if args.emit else sys.stdout):
         check_catalog(args.starpilot, index, draft)
+  except ModuleNotFoundError as e:
+    if e.name == "PIL":
+      parser.error("This check needs Pillow (PIL). Activate the StarPilot Python environment and retry.")
+    parser.error(str(e))
   except (ImportError, KeyError, OSError, SyntaxError, TypeError, ValueError, subprocess.SubprocessError) as e:
     parser.error(str(e))
   if args.emit:
     sys.stdout.buffer.write(raw)
   if args.check or args.emit:
     sys.exit(0)
-  with (temp / "zerog.json").open("wb") as output:
-    output.write(raw)
-    output.flush()
-    os.fsync(output.fileno())
+  if not args.draft:
+    with (temp / "zerog.json").open("wb") as output:
+      output.write(raw)
+      output.flush()
+      os.fsync(output.fileno())
   if draft:
     destination = root / "modules" / draft.name
     destination.parent.mkdir(exist_ok=True)
     draft.rename(destination)
+    if args.draft:
+      print(f"Created modules/{destination.name}. Review module.json before rebuilding the catalog.")
+      sys.exit(0)
   (temp / "zerog.json").replace(root / "zerog.json")
   if draft:
     print(f"Created modules/{draft.name} and updated zerog.json. Review the files and edit the details in module.json before publishing.")

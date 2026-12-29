@@ -16,12 +16,12 @@ Already have code in a branch? [Package it in one command](#my-code-is-already-i
 
 Fork the [example ZeroG repo](https://github.com/firestar5683/ZeroG). Keep `catalog.py` and `zerog.py`. Remove the example folders you don't want in your repo. You can put as many of your own modules in it as you like, up to 64 per catalog.
 
-Run these in your fork with Python 3.11 or newer. Set `STARPILOT` to the StarPilot checkout you're building against. Use a clean copy you trust. The checker imports code from it.
+Set `STARPILOT` to a clean copy of StarPilot you trust. The checker imports code from it. Activate that checkout's Python environment and run these commands in your ZeroG fork. The tools need Python 3.11 or newer. For pictures and some older releases you'll also need Pillow.
 
 ```sh
 export STARPILOT=../StarPilot
 python3 zerog.py create "$ID" --kind dashboard --author "$AUTHOR"
-python3 zerog.py test
+python3 zerog.py test "$ID"
 ```
 
 Set `ID` to the folder name you want and `AUTHOR` to the name you want people to see. The command makes `modules/<id>/module.json` and the files to go with it. Change the name and description before you send it to anybody.
@@ -78,17 +78,21 @@ The preview uses the last result, including any chart data. To try a switch both
 
 Simulation sends startup and timer events to a service. For replay, put one JSON object per line with `event` and `data`. For a hook, pass `--binding` and use `args`, `kwargs` and a recorded `stock` result on each line. It compares your return value with the recorded one. That won't test a real vehicle or reproduce side effects. Both commands run Python as you. Only use them with code you've reviewed.
 
+Both `hooks` and `extension.bindings` work with replay. Use the exact key from your manifest for `--binding`. If an optional target is missing on that release, you'll see `skipped`. Your print statements go to the terminal even when you save the results to a file.
+
 ### Try it on your own comma
 
 Set `DEVICE` to your configured SSH host. Park first.
 
 ```sh
-python3 zerog.py install --device "$DEVICE"
+python3 zerog.py install "$ID" --device "$DEVICE"
 ```
 
 Open **Galaxy → ZeroG → Sources → Review upload**. Compare the digest with the one the command printed. Open the package in Browse and install it. You can send another build with the same version while you're working on it. Bump the version when you publish.
 
-The upload contains the catalog and the files it lists. It doesn't need a repo token. Use `--output FILE.zip` instead of `--device` to inspect it locally. Keep the upload under 40 MiB and 512 entries.
+Still working on something else in the same repo? Leave it alone. Both `test` and `install` take one or more IDs. They include the packages listed in `depends` and anything those packages need from your repo. Leave the IDs off to include everything.
+
+To see exactly what you'd send, run `python3 zerog.py install "$ID" --output build.zip` and open the zip. Your repo's `zerog.json` stays put. You don't need a repo token. Keep the upload under 40 MiB and 512 entries.
 
 ### Check the same package on two releases
 
@@ -97,7 +101,7 @@ python3 zerog.py test --against ../StarPilot-stable
 python3 catalog.py --starpilot "$STARPILOT"
 ```
 
-The first command checks both local checkouts, prints a result for each and leaves your catalog alone. You can run it in your CI. It exits with an error if either check fails. If one release doesn't have the API yet, keep the new catalog on a separate branch for now. A successful check by itself doesn't belong in `testedOn`.
+The first command checks your whole catalog on both releases. Do this before you publish, even if you already checked one package. It prints a result for each checkout and leaves your catalog alone. You can run it in your CI. It exits with an error if either check fails. If one release doesn't have the API yet, keep the new catalog on a separate branch for now. A successful check by itself doesn't belong in `testedOn`.
 
 The second command writes `zerog.json`. Review and commit it with the files. `python3 zerog.py publish` checks the committed copy. Add `--push` when you're ready to update the current branch on your fork.
 
@@ -301,7 +305,9 @@ ZeroG runs the decoder separately. It accepts up to 128 tracks and faults if it 
 
 Leave your code where it is. Fork the [example ZeroG repo](https://github.com/firestar5683/ZeroG) and keep the latest `catalog.py`. In a separate StarPilot checkout, check out the release you want people to install on. Fetch your feature branch there too. Leave the release checked out.
 
-From your ZeroG repo, run this with your module ID, branch and vehicle.
+Just want to try it? Run `python3 zerog.py create "$ID" --kind system --from FEATURE_BRANCH` from your ZeroG repo. Add `--platform PLATFORM_ID` for a car. This creates the module folder and leaves your catalog alone. Check it with `python3 zerog.py test "$ID"`.
+
+To create the folder and update the whole catalog in one go, use this command instead.
 
 ```sh
 python3 catalog.py --starpilot ../StarPilot --system MODULE_ID --from FEATURE_BRANCH --platform PLATFORM_ID

@@ -2,18 +2,21 @@
 """ZeroG developer tools. Run from your copy of the example repo with Python 3.11 or newer."""
 import argparse
 import ast
+import contextlib
 import hashlib
+import importlib
 import io
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
 import zipfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+MODULE_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}")
 CATALOG = ROOT / "catalog.py"
 KINDS = ("widget", "dashboard", "service", "library", "hook", "controller", "planner", "starport", "theme", "models", "radar", "system")
 TARGETS = {"controller": "lateral.controller", "planner": "planner.longitudinal", "starport": "starport.distance"}
@@ -63,7 +66,7 @@ def dumps(data):
 
 
 def folder(key):
-  require(re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,79}", key), "Use a short module ID with letters, numbers, underscores or dashes")
+  require(MODULE_ID.fullmatch(key), "Use a short module ID with letters, numbers, underscores or dashes")
   dest = ROOT / "modules" / key
   require(not dest.parent.is_symlink() and not dest.is_symlink(), "Refusing a linked module directory")
   return dest
@@ -76,8 +79,8 @@ def scaffold(args):
   if kind == "system":
     require(args.source, "Supply --from FEATURE_REF. Add --platform for vehicle changes.")
     flags = [flag for platform in args.platform for flag in ("--platform", platform)]
-    run_catalog(args.starpilot, "--system", key, "--from", args.source, *flags, *(["--dashcam"] if args.dashcam else []))
-    return {"created": str(dest)}
+    run_catalog(args.starpilot, "--draft", "--system", key, "--from", args.source, *flags, *(["--dashcam"] if args.dashcam else []))
+    return {"created": str(dest), "next": "Review the imported files and module.json, then run test."}
   title = args.name or key.replace("-", " ").replace("_", " ").title()
   item = {"id": key, "name": title, "version": "0.1.0", "author": args.author, "description": title, "experimental": True}
   files = {}
@@ -102,8 +105,9 @@ def scaffold(args):
       if kind in TARGETS or kind == "hook":
         target = args.target or TARGETS.get(kind)
         require(target, "Choose --target using the api command")
-        ext.update(access=["python"] + ([] if target.startswith(("starport.", "home.")) else ["driving"]),
-                   bindings={target: {"handler": "apply", "when": "active"}})
+        display = target in ("audio.load", "road.render") or target.startswith((
+          "starport.", "home.", "openpilot.starpilot.ui.", "openpilot.selfdrive.ui.", "openpilot.starpilot.system.starport."))
+        ext.update(access=["python"] if display else ["python", "driving"], bindings={target: {"handler": "apply", "when": "active"}})
         files["extension/hooks.py"] = ("async " + HOOK.replace("return next_call", "return await next_call")
                                        if target.endswith("@async") else HOOK)
       elif kind == "widget":
@@ -134,29 +138,35 @@ def scaffold(args):
 
 def run_catalog(checkout, *flags):
   result = subprocess.run([sys.executable, "-B", CATALOG, "--starpilot", checkout, *flags], cwd=ROOT,
-                          capture_output=True, timeout=180)
+                          capture_output=True, timeout=180, check=False)
   require(result.returncode == 0, result.stderr.decode(errors="replace").strip().split("error: ")[-1][-2000:])
   return result
 
 
-def diagnose(checkouts):
+def emit_catalog(checkout, ids):
+  return run_catalog(checkout, "--emit", *(f"--only={key}" for key in ids))
+
+
+def diagnose(checkouts, ids=()):
   reports = []
   for checkout in checkouts:
     report = {"release": str(checkout)}
     try:
-      result = run_catalog(checkout, "--emit")
+      result = emit_catalog(checkout, ids)
       catalog = json.loads(result.stdout)
       report.update(ok=True, format=catalog["format"], packages=[p["id"] for p in catalog["modules"]],
-                    notes=result.stderr.decode().splitlines(), current=(ROOT / "zerog.json").exists()
-                    and (ROOT / "zerog.json").read_bytes() == result.stdout)
+                    notes=result.stderr.decode().splitlines())
+      if not ids:
+        path = ROOT / "zerog.json"
+        report["current"] = path.exists() and path.read_bytes() == result.stdout
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-      report.update(ok=False, error=str(error), help="Check the named release API, target and payload. Keep required checks enabled.")
+      report.update(ok=False, error=str(error))
     reports.append(report)
   return {"ok": all(r["ok"] for r in reports), "results": reports}
 
 
-def bundle(checkout):
-  raw = run_catalog(checkout, "--emit").stdout
+def bundle(checkout, ids):
+  raw = emit_catalog(checkout, ids).stdout
   contents = io.BytesIO()
   with zipfile.ZipFile(contents, "w") as archive:
     archive.writestr(zipfile.ZipInfo("zerog.json"), raw)
@@ -172,22 +182,33 @@ def bundle(checkout):
   return contents.getvalue()
 
 
-def sdk(checkout):
-  sys.path.insert(0, str(checkout))
-  from openpilot.starpilot.software import zerog_extensions as ext, zerog_hooks as hooks
-  require(all(Path(m.__file__).resolve().is_relative_to(checkout) for m in (ext, hooks)), "Use a trusted StarPilot checkout")
-  return ext, hooks
+def release_module(checkout, name):
+  if sys.path[0] != str(checkout):
+    sys.path.insert(0, str(checkout))
+  module = importlib.import_module("openpilot.starpilot." + name)
+  require(Path(module.__file__).resolve().is_relative_to(checkout), "Use a trusted StarPilot checkout")
+  return module
 
 
 def api(checkout, query=""):
-  ext, hooks = sdk(checkout)
-  contract = json.loads((checkout / "openpilot/starpilot/zerog_api.json").read_bytes())
+  path = checkout / "openpilot/starpilot/zerog_api.json"
+  require(path.is_file(), "This checkout has no ZeroG API. Choose a release with ZeroG support.")
+  contract = json.loads(path.read_bytes())
+  require(type(contract) is dict and all(type(v) is int for v in contract.values()), "Invalid ZeroG API list in this checkout")
+  ext = release_module(checkout, "software.zerog_extensions") if contract.get("Extensions") == 1 else None
+  bindings = ext.BINDINGS if ext else {}
   if not query:
-    return {"versions": contract, "fields": sorted(ext.ROOT_KEYS), "access": ext.ACCESS, "events": ext.EVENTS, "streams": ext.STREAMS,
-                "surfaces": ext.SURFACES, "bindings": ext.BINDINGS, "templates": KINDS}
+    needs = {"theme": "StarBoard", "models": "Models", "radar": "Radar", "system": "System"}
+    available = [kind for kind in KINDS if contract.get(needs.get(kind, "Extensions")) == 1]
+    result = {"versions": contract, "templates": available, "bindings": bindings}
+    if ext:
+      result.update(fields=sorted(ext.ROOT_KEYS), access=ext.ACCESS, events=ext.EVENTS, streams=ext.STREAMS, surfaces=ext.SURFACES)
+    return result
+  require(contract.get("Hooks") == 1, "This release doesn't support runtime hooks")
+  hooks = release_module(checkout, "software.zerog_hooks")
   query = query.casefold()
   matches = []
-  aliases = {value: key for key, value in ext.BINDINGS.items()}
+  aliases = {value: key for key, value in bindings.items()}
   for root in ("openpilot", "opendbc_repo/opendbc/car"):
     for file in sorted((checkout / root).rglob("*.py")):
       if file.is_symlink() or file.stat().st_size > 2_000_000:
@@ -197,7 +218,7 @@ def api(checkout, query=""):
         hooks.source_path(module + ":check")
         code = file.read_bytes()
         if query not in module.casefold() and query.encode() not in code.lower() and not any(
-            query in k and v.startswith(module + ":") for k, v in ext.BINDINGS.items()):
+            query in k and v.startswith(module + ":") for k, v in bindings.items()):
           continue
         tree = ast.parse(code)
       except (OSError, SyntaxError, ValueError):
@@ -218,7 +239,12 @@ def api(checkout, query=""):
             continue
           try:
             hooks.source_path(target)
-            hooks.definition(code, attr, target, kind)
+            if contract.get("Hooks2") == 1:
+              hooks.definition(code, attr, target, kind)
+            else:
+              if kind:
+                continue
+              hooks.definition(code, attr, target)
           except ValueError:
             continue
           matches.append({"target": target, "alias": alias, "line": node.lineno, "signature": ast.unparse(node.args)})
@@ -241,65 +267,120 @@ def settings_for(item, path):
   return values
 
 
-def simulate(args, catalog):
-  """Explicit, local execution in a disposable process. Never run code you haven't reviewed."""
+def samples(path, binding, service):
+  if not path:
+    require(not binding, "Pass --events with args, kwargs and stock for each sample")
+    return [{"event": name, "data": {"time": 1.0} if name == "tick" else {}} for name in ("startup", "tick") if name in service["events"]]
+
+  require(path.stat().st_size <= 4 * 1024**2, "Use up to 4 MiB of JSON lines")
+  rows = []
+  for number, line in enumerate(path.read_text().splitlines(), 1):
+    if not line.strip():
+      continue
+    where = f"{path.name} line {number}"
+    try:
+      row = json.loads(line)
+    except json.JSONDecodeError as error:
+      raise ValueError(f"{where}: {error.msg}") from error
+    require(isinstance(row, dict), f"{where}: expected a JSON object")
+    if binding:
+      require("stock" in row and isinstance(row.get("args", []), list) and isinstance(row.get("kwargs", {}), dict),
+              f"{where}: provide stock, an optional args list and an optional kwargs object")
+    else:
+      require(row.get("event") in service["events"], f"{where}: expected one of {', '.join(service['events'])}")
+    rows.append(row)
+    require(len(rows) <= 10000, "Supply at most 10000 events")
+  return rows
+
+
+def replay_hook(callback, binding, settings, row):
   import asyncio
   import copy
+  called = False
+
+  def next_call(*a, **kw):
+    nonlocal called
+    require(not called, "A hook can call next_call only once per sample")
+    called = True
+    return copy.deepcopy(row["stock"])
+
+  async def async_next(*a, **kw):
+    return next_call(*a, **kw)
+
+  call = async_next if binding.endswith("@async") else next_call
+  result = callback(call, settings, *row.get("args", []), **row.get("kwargs", {}))
+  if asyncio.iscoroutine(result):
+    result = asyncio.run(result)
+  return {"stock": row["stock"], "result": copy.deepcopy(result), "changed": result != row["stock"]}
+
+
+def simulate(args, catalog):
+  """Explicit, local execution in a disposable process. Never run code you haven't reviewed."""
+  import copy
   import shutil
-  ext, hooks = sdk(args.starpilot)
-  from openpilot.starpilot.software import zerog_services as services
-  from openpilot.starpilot.galaxy import zerog
+  zerog = release_module(args.starpilot, "galaxy.zerog")
   entry = next(m for m in catalog["modules"] if m["id"] == args.id)
   item = zerog.package({"host": "github", "project": "local", "branch": "main", "commit": "0" * 40}, entry)
   item.update(source="local", settingValues=settings_for(item, args.settings))
-  spec = ext.spec(item)
-  component = hooks.options(spec.get("bindings", {}).get(args.binding)) if args.binding else spec.get("service")
+  port = item.get("port", {})
+  spec = port.get("extension", {})
+  direct = args.binding in port.get("targets", {})
+  if args.binding:
+    binding = port["targets"][args.binding] if direct else spec.get("bindings", {}).get(args.binding)
+    component = {"handler": binding} if isinstance(binding, str) else binding
+  else:
+    component = spec.get("service")
   require(component, "Choose a declared --binding or a module with a service")
-  if not ext.enabled(component, item["settingValues"]):
+  settings = item["settingValues"]
+  if "when" in component and settings.get(component["when"]) is not True:
     return {"skipped": "Disabled by " + component["when"], "results": []}
+  if args.binding and component.get("optional"):
+    def source(path):
+      return (args.starpilot / path).read_bytes()
+
+    if direct:
+      hooks = release_module(args.starpilot, "software.zerog_hooks")
+      skipped = hooks.check(port["targets"], (folder(args.id) / "files/hooks.py").read_bytes(), source)
+    else:
+      _, skipped = release_module(args.starpilot, "software.zerog_extensions").resolve(item, source)
+    if args.binding in skipped:
+      return {"skipped": f"{args.binding} is unavailable on this release", "results": []}
   require(not spec.get("imports"), "Replay cross-source dependencies on a dedicated bench with those versions installed")
+  rows = samples(args.events, args.binding, spec.get("service"))
+  require(rows, "Supply at least one matching sample with --events")
   with tempfile.TemporaryDirectory() as temp:
     base = Path(temp)
-    dest = base / ext.location(item["manifest"])
-    shutil.copytree(folder(args.id) / "files/extension", dest)
-    context = services.Context(base, base, item, [item])
+    if direct:
+      hooks = release_module(args.starpilot, "software.zerog_hooks")
+      sha = next(f["sha256"] for f in item["files"] if f["path"] == "hooks.py")
+      module = hooks.load(folder(args.id) / "files/hooks.py", sha)
+      callback = getattr(module, component["handler"])
+    else:
+      ext = release_module(args.starpilot, "software.zerog_extensions")
+      shutil.copytree(folder(args.id) / "files/extension", base / ext.location(item["manifest"]))
+      if args.binding:
+        callback = getattr(ext.code_module(base, item, [item], "hooks"), component["handler"])
     if args.binding:
-      callback = getattr(ext.code_module(base, item, [item], "hooks"), component["handler"])
-    else:
-      callback = ext.code_module(base, item, [item], "service").handle
-    if args.events:
-      require(args.events.stat().st_size <= 4 * 1024**2, "Use up to 4 MiB of JSON lines")
-      rows = [json.loads(line) for line in args.events.read_text().splitlines() if line.strip()]
-    else:
-      require(not args.binding, "Pass --events with args, kwargs and stock for each sample")
-      rows = [{"event": name, "data": {"time": 1.0} if name == "tick" else {}} for name in ("startup", "tick")
-              if name in spec["service"]["events"]]
-    require(0 < len(rows) <= 10000, "Supply 1 to 10000 events with --events")
-    last = {}
+      return {"results": [replay_hook(callback, args.binding, settings, row) for row in rows]}
 
-    def record(row):
-      nonlocal last
-      if not args.binding:
-        require(row["event"] in spec["service"]["events"], "Undeclared event")
-        value = callback(row["event"], row.get("data", {}), context)
-        if value is not None:
-          last = copy.deepcopy(services.output(value))
-        return {"event": row["event"], "data": last}
-      async def async_next(*a, **kw):
-        return row["stock"]
-      call = async_next if args.binding.endswith("@async") else lambda *a, **kw: row["stock"]
-      result = callback(call, context.settings, *row.get("args", []), **row.get("kwargs", {}))
-      if asyncio.iscoroutine(result):
-        result = asyncio.run(result)
-      return {"stock": row["stock"], "result": result, "changed": result != row["stock"]}
-    return {"results": [record(row) for row in rows]}
+    services = release_module(args.starpilot, "software.zerog_services")
+    context = services.Context(base, base, item, [item])
+    handle = ext.code_module(base, item, [item], "service").handle
+    results = []
+    last = {}
+    for row in rows:
+      value = handle(row["event"], row.get("data", {}), context)
+      if value is not None:
+        last = copy.deepcopy(services.output(value))
+      results.append({"event": row["event"], "data": last})
+    return {"results": results}
 
 
 def preview(args):
   import html
-  ext_api, _ = sdk(args.starpilot)
-  from openpilot.starpilot.software.zerog_views import layout
+  ext_api = release_module(args.starpilot, "software.zerog_extensions")
   from openpilot.starpilot.software.zerog_services import output
+  from openpilot.starpilot.software.zerog_views import layout
   def render():
     item = json.loads((folder(args.id) / "module.json").read_bytes())
     ext = item.get("extension", item.get("port", {}).get("extension", {}))
@@ -414,7 +495,8 @@ def mcp(checkout):
             "inputSchema": {"type": "object", "properties": props, "additionalProperties": False}}
            for name, desc, props in (
              ("api", "List ZeroG capabilities or search supported Python targets", {"query": {"type": "string", "maxLength": 120}}),
-             ("validate", "Check the local catalog and packages without executing package code", {}),
+             ("validate", "Check all packages or selected IDs and their dependencies without executing package code",
+              {"ids": {"type": "array", "items": {"type": "string", "maxLength": 80}, "maxItems": 64}}),
              ("templates", "List available starter types", {}))]
   for line in sys.stdin:
     request = {}
@@ -435,10 +517,17 @@ def mcp(checkout):
         name = params["name"]
         args = params.get("arguments", {})
         require(name in ("api", "validate", "templates") and type(args) is dict and
-                set(args) <= ({"query"} if name == "api" else set()), "Invalid tool or arguments")
+                set(args) <= {"api": {"query"}, "validate": {"ids"}, "templates": set()}[name], "Invalid tool or arguments")
         query = args.get("query", "")
         require(isinstance(query, str) and len(query) <= 120, "Invalid query")
-        data = api(checkout, query) if name == "api" else diagnose([checkout]) if name == "validate" else {"templates": KINDS}
+        ids = args.get("ids", [])
+        require(type(ids) is list and len(ids) <= 64 and all(type(key) is str and MODULE_ID.fullmatch(key) for key in ids), "Invalid module IDs")
+        if name == "validate":
+          data = diagnose([checkout], ids)
+        elif name == "templates":
+          data = {"templates": api(checkout)["templates"]}
+        else:
+          data = api(checkout, query)
         result = {"content": [{"type": "text", "text": dumps(data)}], "isError": data.get("ok") is False}
       else:
         print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "error": {"code": -32601, "message": "Method not found"}}), flush=True)
@@ -487,6 +576,8 @@ def main():
       p.add_argument("--from", dest="source")
       p.add_argument("--platform", action="append", default=[])
       p.add_argument("--dashcam", action="store_true")
+    if cmd in ("test", "install"):
+      p.add_argument("ids", metavar="ID", nargs="*", help="Limit to these modules and their dependencies. Defaults to the whole catalog.")
     if cmd == "test":
       p.add_argument("--against", type=Path, action="append", default=[], help="Additional trusted release checkout. Repeat as needed.")
     if cmd == "api":
@@ -510,11 +601,11 @@ def main():
   args = parser.parse_args()
   if args.command != "create" or args.kind == "system":
     require(args.starpilot, "Set STARPILOT or pass --starpilot PATH to a trusted StarPilot checkout")
-    args.starpilot = args.starpilot.resolve(strict=True)
+    args.starpilot = args.starpilot.resolve(strict=args.command != "test")
   if args.command == "create":
     return scaffold(args)
   if args.command == "test":
-    return diagnose([args.starpilot, *(p.resolve() for p in args.against)])
+    return diagnose([args.starpilot, *(p.resolve() for p in args.against)], args.ids)
   if args.command == "api":
     return api(args.starpilot, args.search)
   if args.command == "mcp":
@@ -524,12 +615,19 @@ def main():
   if args.command in ("simulate", "replay"):
     require(args.allow_code, "Review the module first. Local replay runs code with your privileges. Confirm with --allow-code.")
     if os.getenv("ZEROG_REPLAY_CHILD") == "1":
-      return simulate(args, json.loads(run_catalog(args.starpilot, "--emit").stdout))
-    result = subprocess.run([sys.executable, "-B", *sys.argv], capture_output=True, env=dict(os.environ, ZEROG_REPLAY_CHILD="1"), timeout=30)
-    require(result.returncode == 0, result.stderr.decode(errors="replace")[-1200:])
+      with contextlib.redirect_stdout(sys.stderr):
+        return simulate(args, json.loads(emit_catalog(args.starpilot, [args.id]).stdout))
+    result = subprocess.run([sys.executable, "-B", *sys.argv], capture_output=True, check=False,
+                            env=dict(os.environ, ZEROG_REPLAY_CHILD="1"), timeout=30)
+    if result.returncode:
+      message = result.stderr.decode(errors="replace")
+      with contextlib.suppress(ValueError, KeyError, TypeError):
+        message = json.loads(message)["error"]
+      raise ValueError(message[-1200:])
+    sys.stderr.buffer.write(result.stderr)
     return json.loads(result.stdout)
   if args.command == "install":
-    data = bundle(args.starpilot)
+    data = bundle(args.starpilot, args.ids)
     sha = hashlib.sha256(data).hexdigest()
     if args.output:
       with args.output.open("xb") as stream:
