@@ -6,6 +6,8 @@ So now you can add it without us.
 
 Using an AI agent? [Point it here](ZEROG_AGENT.md) and tell it what you want to build.
 
+Changing one function? [Try a runtime hook](#can-i-change-one-function).
+
 Already have code in a branch? [Package it in one command](#my-code-is-already-in-a-branch). If you're adding [driving models](#i-just-want-to-add-my-models) or [a radar](#can-i-add-a-radar-without-editing-cardpy), skip the System build.
 
 [Do I need to push again every time we update StarPilot?](#do-i-need-to-push-again-every-time-we-update-starpilot)
@@ -124,6 +126,33 @@ This needs `SystemRebuild` on the comma and on the release you're moving to. Che
 
 If you ship **your own Panda firmware**, you still need [a matching build](#if-the-port-needs-different-panda-firmware). The commit is in the binary.
 
+## Can I change one function?
+
+Yes. If you keep a copy of a whole file in your repo because you wanted to change one line, check whether you can use a hook. You don't have to wait for us to add a setting or a plugin specifically for what you're doing.
+
+1. Find the Python file that **defines** the function. Use its import name, leave off `.py` and put a colon before the function name. For a method, include the class. Use `openpilot.…:function`, `openpilot.…:Class.method` or `opendbc.car.…:Class.method`. Replace the dots and names with the ones you found.
+2. In `module.json`, keep the usual ID, name, version, author and description. Set `experimental` to `true`. Add a `hooks` object. Each key is a target from step 1 and its value is the name of your function in `files/hooks.py`. Leave out `base`, `requires` and `port`.
+3. Put your code in `files/hooks.py`. That one file can handle up to 64 targets. You can include pictures too. Keep setup at the top of the file to a minimum. ZeroG loads the file once to check it during installation and again when StarPilot imports a target.
+4. Run `python3 catalog.py --starpilot ../StarPilot` against a clean checkout you trust. Look for `"Hooks":1` in [the release's API list](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/zerog_api.json). A hook makes the whole catalog format 8. If you still support older installs, put it on a separate branch.
+5. Commit the module and `zerog.json`. Install it over a direct Galaxy connection, restart while parked and check the result with your module on and off.
+
+Here's the starting point for a handler. Use the name you put in `hooks`. This passes everything through unchanged.
+
+```python
+def handler(next_call, settings, *args, **kwargs):
+  return next_call(*args, **kwargs)
+```
+
+Change the arguments before the call or work with what comes back. You can return your own result, too. If you skip `next_call`, you skip the original and every hook inside yours. Call it at most once. For methods, `self` or `cls` is already in `args`. Keep the return type and any work the caller relies on.
+
+`settings` holds [your module's settings](#where-do-the-toggles-go) at startup. Give people switches for things they might want separately. When a switch is off, return `next_call(*args, **kwargs)` straight away.
+
+If two modules hook the same function, the last one installed runs first. If it calls through, the earlier one runs next. An exception in your handler takes that hook out of the chain for the rest of that process. If the original ran, ZeroG keeps its result. It won't run it a second time. Errors from the original still get through.
+
+Use regular Python functions, instance methods, static methods or class methods. Async functions, generators, properties, other decorators, special methods and native code aren't supported. Some files are reserved, including ZeroG, the updater, manager and Panda verification. [Check the loader and target rules](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/software/zerog_hooks.py).
+
+Your code runs inside StarPilot with the same access. Keep downloads, disk access and waits out of the call. A hook that hangs can hang the whole process. Test with another module wrapping the same function. An update that removes your target stops before it switches over. If the name stays the same but the meaning changes, you'll need to catch that in testing.
+
 ## I just want to add my models
 
 Use `files/models.json`. Put one field in it called `repository` with the public Hugging Face or raw GitHub URL for your model repo. Set `experimental` to `true` in `module.json`. Leave out `port` and `base`.
@@ -140,7 +169,7 @@ Yes. If StarPilot doesn't have an active radar on that car, use **Radar API 1**.
 2. In `port`, set `radar` to the number `1`, `platforms` to the supported StarPilot IDs, `dashcam` to the car's Dashcam Mode status and `firmware` to `{}`. Leave out `system`.
 3. Put a class called `Radar` in `files/radar.py`. Its constructor gets `platform` and `settings`. If you need helper files, put them in `files/radar/`. Use relative imports for Python helpers.
 4. Implement `update(self, packets, speed)`. Each packet is a pair of the timestamp in nanoseconds and a list of `(address, data, bus)` frames. Data is bytes and speed is in m/s.
-5. Run `python3 catalog.py --starpilot ../StarPilot`. Check for format 7. Connect to Galaxy locally and test on a parked bench before sharing anything.
+5. Run `python3 catalog.py --starpilot ../StarPilot`. Check for format 7 or newer. Connect to Galaxy locally and test on a parked bench before sharing anything.
 
 Return one list per completed scan. Each track is `(trackId, dRel, yRel, vRel)`. Use a unique unsigned 64-bit ID and keep it with the same object. Distances are in meters from the front bumper and left of center. Relative speed is in m/s. A closing target has negative relative speed.
 

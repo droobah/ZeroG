@@ -64,6 +64,8 @@ def check_catalog(checkout, index, draft=None):
           raise ValueError("Use a StarPilot release with combined ZeroG builds for these dependencies")
         if item["kind"] == "Port":
           api = json.loads((checkout / zg.compat.API).read_bytes())
+          if item["port"].get("hooks") and api.get("Hooks") != 1:
+            raise ValueError("Use a StarPilot release with Hooks API 1")
           if item["port"].get("radar") and api.get("Radar") != 1:
             raise ValueError("Use a StarPilot release with Radar API 1")
           if item["base"] != src.revision(checkout, "HEAD") and (api.get("SystemRebuild") != 1 or not zg.compat.rebuildable(item)):
@@ -81,6 +83,9 @@ def check_catalog(checkout, index, draft=None):
             raise ValueError(f"{path} changed during validation")
           if item["kind"] == "Port":
             getattr(src, "validate_payload", src.validate_text)(path, raw)
+            if item["port"].get("hooks"):
+              zg.native.zerog_hooks.check(item["port"]["targets"], raw, lambda target: (checkout / target).read_bytes())
+              continue
             if item["port"].get("radar"):
               continue
             row = src.git(checkout, "ls-tree", "HEAD", "--", path)
@@ -185,17 +190,30 @@ def add_module(manifest):
     if item["requiredProvider"] != "konik":
       raise ValueError(f"Unsupported cloud provider requirement in {manifest}")
     index["format"] = max(2, index["format"])
+  if "hooks" in item:
+    if "port" in item:
+      raise ValueError(f"Use hooks or port, not both in {manifest}")
+    item["port"] = {"hooks": 1, "targets": item.pop("hooks"), "platforms": [], "dashcam": False, "firmware": {}}
   if "port" in item:
     port = item["port"]
     system = isinstance(port, dict) and port.get("system") is True
     fields = {"platforms", "dashcam", "firmware"} | ({"system"} if system else set())
     radar = isinstance(port, dict) and "radar" in port
+    hooks = isinstance(port, dict) and "hooks" in port
+    if hooks:
+      fields.update(("hooks", "targets"))
+      targets = port.get("targets")
+      if (type(port["hooks"]) is not int or port["hooks"] != 1 or system or radar or item.get("requires") or item.get("base") or
+          port.get("platforms") or port.get("dashcam") or port.get("firmware") or type(targets) is not dict or not 1 <= len(targets) <= 64 or
+          any(not isinstance(v, str) or not v.isidentifier() or ":" not in k for k, v in targets.items())):
+        raise ValueError(f"Use Hooks API 1 with a target-to-handler mapping and no release pins or firmware in {manifest}")
+      index["format"] = 8
     if radar:
       fields.add("radar")
       if (type(port["radar"]) is not int or port["radar"] != 1 or system or item.get("requires") or item.get("base")
           or port.get("firmware") or not (files / "radar.py").is_file()):
         raise ValueError(f"Use radar.py and Radar API 1 without release pins or firmware in {manifest}")
-      index["format"] = 7
+      index["format"] = max(7, index["format"])
     if system and "safetyMode" in port:
       fields.add("safetyMode")
       mode = port["safetyMode"]
@@ -204,10 +222,10 @@ def add_module(manifest):
         raise ValueError(f"Invalid new safety mode in {manifest}")
       index["format"] = max(6, index["format"])
     if (item.get("experimental") is not True or item.get("deleted") or
-        (not radar and not re.fullmatch("[a-f0-9]{40}", item.get("base", ""))) or not isinstance(port, dict) or
+        (not hooks and not radar and not re.fullmatch("[a-f0-9]{40}", item.get("base", ""))) or not isinstance(port, dict) or
         set(port) != fields or type(port["dashcam"]) is not bool or
         not isinstance(port["platforms"], list) or len(port["platforms"]) > 64 or
-        (not port["platforms"] and (not system or port["dashcam"] or port["firmware"])) or
+        (not hooks and not port["platforms"] and (not system or port["dashcam"] or port["firmware"])) or
         not all(isinstance(v, str) and re.fullmatch("[A-Z0-9_]{1,96}", v) for v in port["platforms"]) or
         len(set(port["platforms"])) != len(port["platforms"]) or
         not isinstance(port["firmware"], dict) or len(port["firmware"]) > 6 or
@@ -248,6 +266,10 @@ def add_module(manifest):
     if path.is_file():
       data = path.read_bytes()
       item["files"].append({"path": path.relative_to(files).as_posix(), "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+  if item.get("port", {}).get("hooks"):
+    if {f["path"] for f in item["files"] if not f["path"].startswith("pictures/")} != {"hooks.py"}:
+      raise ValueError(f"Keep only hooks.py and optional pictures in {manifest}")
+    compile((files / "hooks.py").read_bytes(), str(files / "hooks.py"), "exec")
   if item.get("port", {}).get("radar") and any(
       f["path"] != "radar.py" and not f["path"].startswith("pictures/") and
       not re.fullmatch(r"radar/[a-zA-Z0-9_]+[.](py|dbc|json|csv|toml)", f["path"]) for f in item["files"]):
