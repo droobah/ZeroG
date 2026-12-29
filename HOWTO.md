@@ -12,6 +12,86 @@ Already have code in a branch? [Package it in one command](#my-code-is-already-i
 
 [Do I need to push again every time we update StarPilot?](#do-i-need-to-push-again-every-time-we-update-starpilot)
 
+## Start a module from scratch
+
+Fork the [example ZeroG repo](https://github.com/firestar5683/ZeroG). Keep `catalog.py` and `zerog.py`. Remove the example folders you don't want in your repo. You can put as many of your own modules in it as you like, up to 64 per catalog.
+
+Run these in your fork with Python 3.11 or newer. Set `STARPILOT` to the StarPilot checkout you're building against. Use a clean copy you trust. The checker imports code from it.
+
+```sh
+export STARPILOT=../StarPilot
+python3 zerog.py create "$ID" --kind dashboard --author "$AUTHOR"
+python3 zerog.py test
+```
+
+Set `ID` to the folder name you want and `AUTHOR` to the name you want people to see. The command makes `modules/<id>/module.json` and the files to go with it. Change the name and description before you send it to anybody.
+
+| If you're adding | Use `--kind` | What you get |
+| --- | --- | --- |
+| Something on the comma's Home screen | `widget` | A card you can tap to open a second view |
+| A page in Galaxy | `dashboard` | A chart, a second page, a button and the code behind it |
+| A job that runs in the background | `service` | A parked worker with a timer and an on/off switch |
+| A shared function | `library` | An export other modules can import |
+| A change to one Python function | `hook` | A wrapper for the `--target` you picked |
+| A controller, planner or StarPort change | `controller`, `planner` or `starport` | A wrapper that calls through unchanged until you edit it |
+| A StarBoard theme | `theme` | A palette and matching fallback |
+| A model list | `models` | A reference to your `--repository` URL |
+| A radar decoder | `radar` | The interface for your `--platform`. It reports no completed scan until you implement it. |
+| Changes you already committed | `system` | The [branch importer](#my-code-is-already-in-a-branch). Pass `--from` and any required `--platform` arguments. |
+
+### Where do I hook in?
+
+Run `python3 zerog.py api` to see what the checkout supports. Try `python3 zerog.py api --search starport` to see matching functions, arguments and line numbers. You can use the short name if there is one. You can also use the full Python target.
+
+If we move a function, the short name can stay the same. If you've already tested both paths yourself, list the second one under `extension.aliases` using the binding name as the key. ZeroG takes the first match. Use `optional` only if you know your module still works without that part.
+
+### Put a card in Galaxy
+
+Open `files/extension/service.py` in the dashboard starter. Change the values it returns. Then open `module.json` and look at `extension.views`. That's where you pick the title, the value to display and where it goes. You can change one without touching the other.
+
+- `surface` picks a spot. `galaxy` is the installed module's own page. You can also use `galaxy.home`, `galaxy.models`, `galaxy.navigation`, `galaxy.system` or `galaxy.starport`.
+- `key` displays a value from the service. `unit` goes after it. `chart` draws a list of up to 64 numbers.
+- `open` links to another view ID in your module. Give the second view a `page` value to keep it off the main list. `action` sends the name of a button press to your service while parked.
+- `home` is the comma's Home screen. It supports `orbit`, `pulse` and `sweep` animations. On the smaller screen, tap to step through multiple cards. `road` is a static card that yields to alerts. Check it with your usual layout.
+- `when` is the ID of a toggle in your module's settings. If someone wants the chart but doesn't want the card on Home, let them turn off just the card.
+
+You can put an `extension` next to an existing `port` in the same manifest. Keep its files under `files/extension/`. They don't replace release files. The [field reference](ZEROG_AGENT.md#extensions-api-1) covers events, access declarations, storage, libraries and limits.
+
+### Can I see it without pushing it?
+
+```sh
+python3 zerog.py preview "$ID" --live
+python3 zerog.py simulate "$ID" --allow-code
+python3 zerog.py replay "$ID" --events events.jsonl --allow-code
+```
+
+The first command prints a local URL. Save a change and the preview refreshes. Leave off `--live` to save SVG layout sketches for C3, C3X, C4 and Galaxy where applicable. Use `--data values.json` to try your own values. Check on the real screen before you publish. The sketches don't run the comma UI.
+
+Simulation sends startup and timer events to a service. For replay, put one JSON object per line with `event` and `data`. For a hook, pass `--binding` and use `args`, `kwargs` and a recorded `stock` result on each line. It compares your return value with the recorded one. That won't test a real vehicle or reproduce side effects. Both commands run Python as you. Only use them with code you've reviewed.
+
+### Try it on your own comma
+
+Set `DEVICE` to your configured SSH host. Park first.
+
+```sh
+python3 zerog.py install --device "$DEVICE"
+```
+
+Open **Galaxy → ZeroG → Sources → Review upload**. Compare the digest with the one the command printed. Open the package in Browse and install it. You can send another build with the same version while you're working on it. Bump the version when you publish.
+
+The upload contains the catalog and the files it lists. It doesn't need a repo token. Use `--output FILE.zip` instead of `--device` to inspect it locally. Keep the upload under 40 MiB and 512 entries.
+
+### Check the same package on two releases
+
+```sh
+python3 zerog.py test --against ../StarPilot-stable
+python3 catalog.py --starpilot "$STARPILOT"
+```
+
+The first command checks both local checkouts, prints a result for each and leaves your catalog alone. You can run it in your CI. It exits with an error if either check fails. If one release doesn't have the API yet, keep the new catalog on a separate branch for now. A successful check by itself doesn't belong in `testedOn`.
+
+The second command writes `zerog.json`. Review and commit it with the files. `python3 zerog.py publish` checks the committed copy. Add `--push` when you're ready to update the current branch on your fork.
+
 ## Start with one sound
 
 1. Fork the [example ZeroG repo](https://github.com/firestar5683/ZeroG) and clone **your fork**. Leave the repo name as `ZeroG` if you want people to add it with just your username.

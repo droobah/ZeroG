@@ -58,12 +58,25 @@ def check_catalog(checkout, index, draft=None):
           if key in packages and key not in group:
             group[key] = packages[key]
             pending.extend(group[key].get("depends", {}))
-        zg.resolve(list(group.values()))
+        # Cross-source code is never fetched or executed by the checker.
+        local = json.loads(json.dumps(list(group.values())))
+        for entry in local:
+          ext = entry.get("port", {}).get("extension", {})
+          for pin in ext.pop("imports", {}).values():
+            print(f"{name} requires {pin['source']} {pin['version']} on the device")
+        zg.resolve(local)
         if (sum(p["kind"] == "Port" for p in group.values()) > 1 and
             json.loads((checkout / zg.compat.API).read_bytes()).get("CombinedPorts") != 1):
           raise ValueError("Use a StarPilot release with combined ZeroG builds for these dependencies")
         if item["kind"] == "Port":
           api = json.loads((checkout / zg.compat.API).read_bytes())
+          if item["port"].get("extension"):
+            if api.get("Extensions") != 1:
+              raise ValueError("Use a StarPilot release with Extensions API 1")
+            folder = draft if draft and draft.name == name else root / "modules" / name
+            plan = zg.native.extensions.check(item, folder / "files/extension", lambda target: (checkout / target).read_bytes())
+            for target in plan["skipped"]:
+              print(f"{name} skips optional target {target} on this release")
           hooks = item["port"].get("hooks")
           if hooks and api.get("Hooks" if hooks == 1 else "Hooks2") != 1:
             raise ValueError(f"Use a StarPilot release with Hooks API {hooks}")
@@ -84,6 +97,11 @@ def check_catalog(checkout, index, draft=None):
             raise ValueError(f"{path} changed during validation")
           if item["kind"] == "Port":
             getattr(src, "validate_payload", src.validate_text)(path, raw)
+            if hasattr(zg.native, "policy"):
+              original = checkout / path
+              zg.native.policy.review(path, original.read_bytes() if path in item["requires"] and original.is_file() else None, raw)
+            if item["port"].get("extension") and path.startswith("extension/"):
+              continue
             if item["port"].get("hooks"):
               skipped = zg.native.zerog_hooks.check(item["port"]["targets"], raw, lambda target: (checkout / target).read_bytes())
               for target in skipped or ():
@@ -158,6 +176,8 @@ def system_module(args, temp):
 
 
 parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--check", action="store_true", help="Validate without writing the catalog")
+parser.add_argument("--emit", action="store_true", help="Write only the generated catalog to stdout")
 parser.add_argument("--starpilot", type=Path, help="Check against a trusted local StarPilot checkout before writing the catalog")
 parser.add_argument("--system", metavar="ID", help="Create a new System module from committed changes without modifying your branch")
 parser.add_argument("--from", dest="revision", metavar="REF", help="Feature branch or commit available in the trusted StarPilot checkout")
@@ -167,6 +187,8 @@ args = parser.parse_args()
 if args.starpilot:
   args.starpilot = args.starpilot.resolve()
 if args.system is not None:
+  if args.check or args.emit:
+    parser.error("Use --system separately from --check and --emit")
   if not args.starpilot or not args.revision:
     parser.error("Use --system ID with --starpilot PATH and --from REF")
 elif args.revision or args.platform or args.dashcam:
@@ -199,10 +221,24 @@ def add_module(manifest):
     targets = item.pop("hooks")
     advanced = isinstance(targets, dict) and any("@" in k or isinstance(v, dict) for k, v in targets.items())
     item["port"] = {"hooks": 2 if advanced else 1, "targets": targets, "platforms": [], "dashcam": False, "firmware": {}}
+  if "extension" in item:
+    port = item.setdefault("port", {"platforms": [], "dashcam": False, "firmware": {}})
+    if "extension" in port:
+      raise ValueError("Declare extension only once")
+    port["extension"] = item.pop("extension")
   if "port" in item:
     port = item["port"]
     system = isinstance(port, dict) and port.get("system") is True
     fields = {"platforms", "dashcam", "firmware"} | ({"system"} if system else set())
+    extension = isinstance(port, dict) and "extension" in port
+    if extension:
+      fields.add("extension")
+      spec = port["extension"]
+      if (not isinstance(spec, dict) or type(spec.get("version")) is not int or spec["version"] != 1 or
+          type(spec.get("access")) is not list):
+        raise ValueError(f"Use extension version 1 with declared access in {manifest}")
+      index["format"] = max(10, index["format"])
+    standalone = extension and not (system or port["platforms"] or port["firmware"])
     radar = isinstance(port, dict) and "radar" in port
     hooks = isinstance(port, dict) and "hooks" in port
     if hooks:
@@ -236,10 +272,10 @@ def add_module(manifest):
         raise ValueError(f"Invalid new safety mode in {manifest}")
       index["format"] = max(6, index["format"])
     if (item.get("experimental") is not True or item.get("deleted") or
-        (not hooks and not radar and not re.fullmatch("[a-f0-9]{40}", item.get("base", ""))) or not isinstance(port, dict) or
+        (not hooks and not radar and not standalone and not re.fullmatch("[a-f0-9]{40}", item.get("base", ""))) or not isinstance(port, dict) or
         set(port) != fields or type(port["dashcam"]) is not bool or
         not isinstance(port["platforms"], list) or len(port["platforms"]) > 64 or
-        (not hooks and not port["platforms"] and (not system or port["dashcam"] or port["firmware"])) or
+        (not hooks and not standalone and not port["platforms"] and (not system or port["dashcam"] or port["firmware"])) or
         not all(isinstance(v, str) and re.fullmatch("[A-Z0-9_]{1,96}", v) for v in port["platforms"]) or
         len(set(port["platforms"])) != len(port["platforms"]) or
         not isinstance(port["firmware"], dict) or len(port["firmware"]) > 6 or
@@ -280,19 +316,23 @@ def add_module(manifest):
     if path.is_file():
       data = path.read_bytes()
       item["files"].append({"path": path.relative_to(files).as_posix(), "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+  if item.get("port", {}).get("extension"):
+    for f in item["files"]:
+      if f["path"].endswith(".py"):
+        compile((files / f["path"]).read_bytes(), f["path"], "exec")
   if item.get("port", {}).get("hooks"):
-    if {f["path"] for f in item["files"] if not f["path"].startswith("pictures/")} != {"hooks.py"}:
+    if {f["path"] for f in item["files"] if not f["path"].startswith(("pictures/", "extension/"))} != {"hooks.py"}:
       raise ValueError(f"Keep only hooks.py and optional pictures in {manifest}")
     compile((files / "hooks.py").read_bytes(), str(files / "hooks.py"), "exec")
   if item.get("port", {}).get("radar") and any(
-      f["path"] != "radar.py" and not f["path"].startswith("pictures/") and
+      f["path"] != "radar.py" and not f["path"].startswith(("pictures/", "extension/")) and
       not re.fullmatch(r"radar/[a-zA-Z0-9_]+[.](py|dbc|json|csv|toml)", f["path"]) for f in item["files"]):
     raise ValueError(f"Keep radar helpers under files/radar/ in {manifest}")
   if "starboard" in item and {f["path"] for f in item["files"] if not f["path"].startswith("pictures/")} != {"theme.json"}:
     raise ValueError(f"Keep only theme.json and optional pictures with a StarBoard theme in {manifest}")
   index["modules"].append(item)
 
-with tempfile.TemporaryDirectory(dir=root) as tmp:
+with tempfile.TemporaryDirectory(dir=None if args.emit or args.check else root) as tmp:
   temp = Path(tmp)
   draft = None
   try:
@@ -306,9 +346,15 @@ with tempfile.TemporaryDirectory(dir=root) as tmp:
     if not 1 <= len(index["modules"]) <= 64 or len(raw) > 256 * 1024:
       parser.error("Keep the catalog between 1 and 64 modules and at most 256 KiB")
     if args.starpilot:
-      check_catalog(args.starpilot, index, draft)
+      import contextlib
+      with contextlib.redirect_stdout(sys.stderr if args.emit else sys.stdout):
+        check_catalog(args.starpilot, index, draft)
   except (ImportError, KeyError, OSError, SyntaxError, TypeError, ValueError, subprocess.SubprocessError) as e:
     parser.error(str(e))
+  if args.emit:
+    sys.stdout.buffer.write(raw)
+  if args.check or args.emit:
+    sys.exit(0)
   with (temp / "zerog.json").open("wb") as output:
     output.write(raw)
     output.flush()
