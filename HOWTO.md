@@ -340,6 +340,8 @@ Use a system package. You can add one car mode in `panda/board/main.c` right bef
 
 ### Before you publish a system package
 
+Try it, restart, then try it again. ZeroG checks the whole build every time it starts. If you save a log, unpack a model or even create a temporary file next to your code, the build can fail that check the next time you start the car. Keep anything you write outside the build. Use [module settings](#where-do-the-toggles-go) for preferences.
+
 Started on an older version? Use the commit you actually started with. ZeroG checks whether StarPilot moved `selfdrive`, `starpilot`, `common`, `system` or `cereal` under `openpilot/`. Look at `relocated` in the report. If both sides changed the same lines, you still have to put your changes back into the current file. If the file's gone, find out where that code lives now.
 
 Panda puts the StarPilot commit in the firmware. Even if all we changed was the UI, build your package again on the new commit. Run it twice on the same checkout. You should get the same firmware hash both times.

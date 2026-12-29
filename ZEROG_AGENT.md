@@ -117,6 +117,8 @@ The request limit is 17,408 bytes and the JSON object response limit is 256 KiB.
 
 ## Combining System modules and native ports
 
+Treat the verified build as read-only at runtime. Keep caches, temporary files, logs and generated assets outside the slot. Use the provided model materializer for split models. In an isolated bench checkout, record `zerog_system.digest(slot)` after activation, exercise cold and warm model loads and any deferred work, then verify the digest is unchanged and the next startup retains the module. Confirm a modified package is still rejected. Never exclude generated filenames from the integrity check.
+
 Check `openpilot/starpilot/zerog_api.json` on the exact target revision for `CombinedPorts: 1`. Older clients may allow only one native install. Compatible System modules and native ports retain separate IDs, approvals, versions and settings. Galaxy builds all enabled native packages into one verified boot slot. No new catalog field is required.
 
 - Build each module against the clean target commit. Ship only the files it changes. Preserve the release layout, untouched lines and original Git blob IDs in `requires`. Never include another installed module's edits. Local authorization stays bound to the reviewed package manifest.
