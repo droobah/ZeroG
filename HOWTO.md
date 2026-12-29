@@ -440,7 +440,9 @@ Changing Galaxy's home screen icon? Keep `id`, `scope` and `start_url` set to `.
 
 ### My Galaxy page needs to talk to Python
 
-If it's a switch, slider or list, put it in [your module settings](#where-do-the-toggles-go). If you need a button to actually do something, add `openpilot/starpilot/galaxy/module_api.py` to your system package. Give it a function named `handle(action, data)`. Return a dict Galaxy can send back as JSON.
+If it's a switch, slider or list, put it in [your module settings](#where-do-the-toggles-go). If you need a button to actually do something, add `openpilot/starpilot/galaxy/module_api.py` to your system package. Use a regular `def handle(action, data)`. Galaxy passes both arguments in that order and expects a dict it can send back as JSON.
+
+Run `python3 zerog.py test "$ID"` against the StarPilot checkout you're targeting. That catches a missing argument on a plain function before you spend time building it. If you import or wrap `handle`, ZeroG checks the actual function on the comma. It doesn't press your button for you. Try it once you're parked and the new build has started.
 
 From your page, POST to `./api/zerog/module` with `Content-Type: application/json`. Send your module `id`, the `action` and a `data` object. Only accept actions you wrote. Check the fields before using them.
 
