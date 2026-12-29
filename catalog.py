@@ -4,28 +4,35 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 
-def check_catalog(checkout, index):
-  from graphlib import CycleError, TopologicalSorter
-
-  checkout = checkout.resolve()
+def tools(checkout):
   sys.path.insert(0, str(checkout))
   from openpilot.starpilot.galaxy import zerog as zg
   from openpilot.starpilot.galaxy import zerog_source as src
   if not all(Path(module.__file__).resolve().is_relative_to(checkout) for module in (zg, src)):
     raise ValueError("Use a StarPilot checkout with ZeroG support")
 
-  source = dict(host="github", project="local", commit="0" * 40, branch="main")
+  return zg, src
+
+
+def check_catalog(checkout, index, draft=None):
+  from graphlib import CycleError, TopologicalSorter
+
+  zg, src = tools(checkout)
+  source = {"host": "github", "project": "local", "commit": "0" * 40, "branch": "main"}
   prefix = zg.raw_url(source, "")
 
   def get(link, size):
     if not link.startswith(prefix):
       raise ValueError("Unexpected file location")
-    data = (root / link[len(prefix):]).read_bytes()
+    path = Path(link[len(prefix):])
+    folder = draft.parent.parent if draft and path.parts[:2] == ("modules", draft.name) else root
+    data = (folder / path).read_bytes()
     if len(data) != size:
       raise ValueError("File changed during validation")
     return data
@@ -52,10 +59,14 @@ def check_catalog(checkout, index):
             group[key] = packages[key]
             pending.extend(group[key].get("depends", {}))
         zg.resolve(list(group.values()))
-        if sum(p["kind"] == "Port" for p in group.values()) > 1:
-          raise ValueError("Combine native ports into one package")
+        if (sum(p["kind"] == "Port" for p in group.values()) > 1 and
+            json.loads((checkout / zg.compat.API).read_bytes()).get("CombinedPorts") != 1):
+          raise ValueError("Use a StarPilot release with combined ZeroG builds for these dependencies")
         if item["kind"] == "Port":
-          if item["base"] != src.revision(checkout, "HEAD"):
+          api = json.loads((checkout / zg.compat.API).read_bytes())
+          if item["port"].get("radar") and api.get("Radar") != 1:
+            raise ValueError("Use a StarPilot release with Radar API 1")
+          if item["base"] != src.revision(checkout, "HEAD") and (api.get("SystemRebuild") != 1 or not zg.compat.rebuildable(item)):
             raise ValueError("Rebuild this port for the target StarPilot commit")
           zg.check_inputs(item)
           limit = zg.native.MAX_SYSTEM_SOURCE if item.get("port", {}).get("system") else zg.native.MAX_SOURCE
@@ -70,8 +81,22 @@ def check_catalog(checkout, index):
             raise ValueError(f"{path} changed during validation")
           if item["kind"] == "Port":
             getattr(src, "validate_payload", src.validate_text)(path, raw)
-            if src.git(checkout, "ls-tree", "HEAD", "--", path) and path not in item["requires"]:
+            if item["port"].get("radar"):
+              continue
+            row = src.git(checkout, "ls-tree", "HEAD", "--", path)
+            if row and path not in item["requires"]:
               raise ValueError(f"Missing replacement pin for {path}")
+            if row and row.split()[2].decode() != item["requires"][path]:
+              if item["base"] == src.revision(checkout, "HEAD") or not zg.compat.rebuildable(item):
+                raise ValueError(f"Incorrect replacement pin for {path}")
+              try:
+                old = src.git(checkout, "cat-file", "blob", item["requires"][path], env=dict(os.environ, GIT_NO_LAZY_FETCH="1"))
+              except subprocess.CalledProcessError:
+                print(f"{path} needs the original StarPilot file. Check this merge on the device.")
+                continue
+              current = src.git(checkout, "show", "HEAD:" + path)
+              raw = zg.native.merge_file(checkout, Path(temp), path, old, current, raw, f"Cannot merge {path} with this release")
+              src.validate_payload(path, raw)
             if item.get("port", {}).get("system"):
               from openpilot.starpilot.software import zerog_system
               if path == "opendbc_repo/opendbc/car/car.capnp" and hasattr(src, "registry"):
@@ -90,14 +115,61 @@ def check_catalog(checkout, index):
       print(f"{name} {item['version']} passed local checks")
 
 
+def system_module(args, temp):
+  # Read the feature as Git data. Only import tools from the trusted release checkout.
+  repo = args.starpilot
+  zg, src = tools(repo)
+  if not re.fullmatch(zg.SLUG, args.system):
+    raise ValueError("Give --system a module ID, without a path")
+  destination = root / "modules" / args.system
+  if destination.exists() or destination.is_symlink():
+    raise ValueError(f"{destination} already exists. Use a new module ID or move the existing folder first.")
+  target = src.revision(repo, "HEAD")
+  try:
+    tip = src.revision(repo, args.revision)
+    base = src.git(repo, "merge-base", target, tip).decode().strip()
+  except subprocess.CalledProcessError as exc:
+    raise ValueError("Fetch the feature branch and its shared history into the StarPilot checkout first") from exc
+  if base == tip:
+    raise ValueError("No new commits. Leave the release checked out and use --from with your feature branch.")
+  layer = temp / "source" / args.system
+  report = src.export(repo, base, tip, layer, runtime_only=True)
+  if report["deleted"]:
+    raise ValueError("System modules cannot delete release files. Review " + ", ".join(report["deleted"]))
+  for path in report["developmentOnly"]:
+    print(f"Left in the source repo: {path}")
+  info = json.loads((layer / "module.json").read_bytes())
+  metadata = temp / "metadata.json"
+  metadata.write_bytes(zg.encode({key: info[key] for key in ("id", "name", "author", "description", "version")}))
+  draft = temp / "modules" / args.system
+  draft.parent.mkdir()
+  src.pack_port(repo, [layer], draft, metadata, args.platform, args.dashcam, [], system=True)
+  if json.loads((draft / "module.json").read_bytes())["base"] != target:
+    raise ValueError("StarPilot changed during packaging. Run this command again.")
+  return draft
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--starpilot", type=Path, help="Check against a trusted local StarPilot checkout before writing the catalog")
+parser.add_argument("--system", metavar="ID", help="Create a new System module from committed changes without modifying your branch")
+parser.add_argument("--from", dest="revision", metavar="REF", help="Feature branch or commit available in the trusted StarPilot checkout")
+parser.add_argument("--platform", action="append", default=[], help="A vehicle to check, repeat for each supported platform")
+parser.add_argument("--dashcam", action="store_true", help="Require Dashcam Mode for the listed vehicles")
 args = parser.parse_args()
+if args.starpilot:
+  args.starpilot = args.starpilot.resolve()
+if args.system is not None:
+  if not args.starpilot or not args.revision:
+    parser.error("Use --system ID with --starpilot PATH and --from REF")
+elif args.revision or args.platform or args.dashcam:
+  parser.error("Use --system ID with these options")
 root = Path(__file__).resolve().parent
 if (root / "modules").is_symlink():
   raise ValueError("The modules directory cannot be a symlink")
 index = {"format": 1, "name": "Firestar’s Workshop", "modules": []}
-for manifest in sorted(root.glob("modules/*/module.json")):
+
+
+def add_module(manifest):
   files = manifest.parent / "files"
   if files.is_symlink() or manifest.is_symlink() or manifest.parent.is_symlink():
     raise ValueError(f"Symlinks are unsupported in {manifest}")
@@ -117,15 +189,22 @@ for manifest in sorted(root.glob("modules/*/module.json")):
     port = item["port"]
     system = isinstance(port, dict) and port.get("system") is True
     fields = {"platforms", "dashcam", "firmware"} | ({"system"} if system else set())
+    radar = isinstance(port, dict) and "radar" in port
+    if radar:
+      fields.add("radar")
+      if (type(port["radar"]) is not int or port["radar"] != 1 or system or item.get("requires") or item.get("base")
+          or port.get("firmware") or not (files / "radar.py").is_file()):
+        raise ValueError(f"Use radar.py and Radar API 1 without release pins or firmware in {manifest}")
+      index["format"] = 7
     if system and "safetyMode" in port:
       fields.add("safetyMode")
       mode = port["safetyMode"]
       if (not isinstance(mode, str) or len(mode) > 48 or not re.fullmatch("[a-z][a-z0-9]*(?:_[a-z][a-z0-9]*)*", mode) or
           not port.get("firmware")):
         raise ValueError(f"Invalid new safety mode in {manifest}")
-      index["format"] = 6
+      index["format"] = max(6, index["format"])
     if (item.get("experimental") is not True or item.get("deleted") or
-        not re.fullmatch("[a-f0-9]{40}", item.get("base", "")) or not isinstance(port, dict) or
+        (not radar and not re.fullmatch("[a-f0-9]{40}", item.get("base", ""))) or not isinstance(port, dict) or
         set(port) != fields or type(port["dashcam"]) is not bool or
         not isinstance(port["platforms"], list) or len(port["platforms"]) > 64 or
         (not port["platforms"] and (not system or port["dashcam"] or port["firmware"])) or
@@ -169,21 +248,39 @@ for manifest in sorted(root.glob("modules/*/module.json")):
     if path.is_file():
       data = path.read_bytes()
       item["files"].append({"path": path.relative_to(files).as_posix(), "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+  if item.get("port", {}).get("radar") and any(
+      f["path"] != "radar.py" and not f["path"].startswith("pictures/") and
+      not re.fullmatch(r"radar/[a-zA-Z0-9_]+[.](py|dbc|json|csv|toml)", f["path"]) for f in item["files"]):
+    raise ValueError(f"Keep radar helpers under files/radar/ in {manifest}")
   if "starboard" in item and {f["path"] for f in item["files"] if not f["path"].startswith("pictures/")} != {"theme.json"}:
     raise ValueError(f"Keep only theme.json and optional pictures with a StarBoard theme in {manifest}")
   index["modules"].append(item)
-raw = (json.dumps(index, indent=2, ensure_ascii=False) + "\n").encode()
-if not 1 <= len(index["modules"]) <= 64 or len(raw) > 256 * 1024:
-  parser.error("Keep the catalog between 1 and 64 modules and at most 256 KiB")
-if args.starpilot:
-  try:
-    check_catalog(args.starpilot, index)
-  except Exception as e:
-    parser.error(str(e))
+
 with tempfile.TemporaryDirectory(dir=root) as tmp:
-  temp = Path(tmp) / "zerog.json"
-  with temp.open("wb") as output:
+  temp = Path(tmp)
+  draft = None
+  try:
+    manifests = list(root.glob("modules/*/module.json"))
+    if args.system is not None:
+      draft = system_module(args, temp)
+      manifests.append(draft / "module.json")
+    for manifest in sorted(manifests, key=lambda path: path.parent.name):
+      add_module(manifest)
+    raw = (json.dumps(index, indent=2, ensure_ascii=False) + "\n").encode()
+    if not 1 <= len(index["modules"]) <= 64 or len(raw) > 256 * 1024:
+      parser.error("Keep the catalog between 1 and 64 modules and at most 256 KiB")
+    if args.starpilot:
+      check_catalog(args.starpilot, index, draft)
+  except (ImportError, KeyError, OSError, SyntaxError, TypeError, ValueError, subprocess.SubprocessError) as e:
+    parser.error(str(e))
+  with (temp / "zerog.json").open("wb") as output:
     output.write(raw)
     output.flush()
     os.fsync(output.fileno())
-  temp.replace(root / "zerog.json")
+  if draft:
+    destination = root / "modules" / draft.name
+    destination.parent.mkdir(exist_ok=True)
+    draft.rename(destination)
+  (temp / "zerog.json").replace(root / "zerog.json")
+  if draft:
+    print(f"Created modules/{draft.name} and updated zerog.json. Review the files and edit the details in module.json before publishing.")

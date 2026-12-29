@@ -6,6 +6,10 @@ So now you can add it without us.
 
 Using an AI agent? [Point it here](ZEROG_AGENT.md) and tell it what you want to build.
 
+Already have code in a branch? [Package it in one command](#my-code-is-already-in-a-branch). If you're adding [driving models](#i-just-want-to-add-my-models) or [a radar](#can-i-add-a-radar-without-editing-cardpy), skip the System build.
+
+[Do I need to push again every time we update StarPilot?](#do-i-need-to-push-again-every-time-we-update-starpilot)
+
 ## Start with one sound
 
 1. Fork the [example ZeroG repo](https://github.com/firestar5683/ZeroG) and clone **your fork**. Leave the repo name as `ZeroG` if you want people to add it with just your username.
@@ -46,7 +50,7 @@ python3 catalog.py --starpilot ../StarPilot
 
 Use the path to your own trusted checkout. This runs that copy of Galaxy's checks on your files. It'll catch things like a WAV in the wrong format or a package that needs a version you forgot to include. If it fails, the old `zerog.json` stays put. Fix the error and run the command again.
 
-For an external port, check out the exact StarPilot commit you built it for. This checks the original files and the package. You'll still need to try the install, startup and rollback on your bench.
+For a port, start with the StarPilot commit you built it from. You can run the same check against newer releases too. You'll still need to try the install, startup and rollback on your bench.
 
 ## Try it before you post it
 
@@ -107,6 +111,62 @@ Keep your controls in your module's own section. People get there by tapping **S
 Module settings show up in route logs. Don't put passwords, tokens or personal info in them. If somebody reports a slowdown, compare the same setup with your module on and off. A theme shares the UI process, so the UI's CPU usage alone won't tell you what your theme costs.
 
 If your theme has a `sticker.png`, that switch comes with it. For your own controls, add `settings` to `module.json` and run `python3 catalog.py` again. [Here's how to declare controls](https://wiki.firestar.link/testing/usage/zerog/#give-your-module-a-settings-section). Galaxy saves the choices. Your module has to do something with them.
+
+## Do I need to push again every time we update StarPilot?
+
+Usually no. If we move a button in Galaxy, you shouldn't have to put out a new version of your module.
+
+For a System module or an external port that uses the Panda firmware we ship, leave `base` and `requires` alone. They tell ZeroG what you started with. If we both changed the same file, ZeroG uses that original to figure out which lines you changed and which ones we changed.
+
+The comma builds your approved version against the update before it switches over. That can take a while. Stay parked and leave it powered. If the changes conflict or the build fails, you can keep running what you have. If you decide to disable the module, check what you'll lose first.
+
+This needs `SystemRebuild` on the comma and on the release you're moving to. Check [the release's API list](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/zerog_api.json). A stable and a testing install with that support can use the same package. Put the versions you actually tried in `testedOn`.
+
+If you ship **your own Panda firmware**, you still need [a matching build](#if-the-port-needs-different-panda-firmware). The commit is in the binary.
+
+## I just want to add my models
+
+Use `files/models.json`. Put one field in it called `repository` with the public Hugging Face or raw GitHub URL for your model repo. Set `experimental` to `true` in `module.json`. Leave out `port` and `base`.
+
+StarPilot looks for `<repository>/<compiler revision>/manifest.json`. Put your builds and list there. Keep the list under 32 KiB and use your own model IDs. [The model loader](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/models/zerog_models.py) shows how it picks the compiler revision and checks the list.
+
+Once people have your package, you can update the list in your repo. You don't need to edit ours. Models run code, so tell people who controls that repo and what you're changing.
+
+## Can I add a radar without editing card.py?
+
+Yes. If StarPilot doesn't have an active radar on that car, use **Radar API 1**. Leave `card.py` alone. All you need to ship is the decoder and your normal package details.
+
+1. Keep the usual `id`, `name`, `author`, `description` and `version`. Set `experimental` to `true`. Leave out `base` and `requires`.
+2. In `port`, set `radar` to the number `1`, `platforms` to the supported StarPilot IDs, `dashcam` to the car's Dashcam Mode status and `firmware` to `{}`. Leave out `system`.
+3. Put a class called `Radar` in `files/radar.py`. Its constructor gets `platform` and `settings`. If you need helper files, put them in `files/radar/`. Use relative imports for Python helpers.
+4. Implement `update(self, packets, speed)`. Each packet is a pair of the timestamp in nanoseconds and a list of `(address, data, bus)` frames. Data is bytes and speed is in m/s.
+5. Run `python3 catalog.py --starpilot ../StarPilot`. Check for format 7. Connect to Galaxy locally and test on a parked bench before sharing anything.
+
+Return one list per completed scan. Each track is `(trackId, dRel, yRel, vRel)`. Use a unique unsigned 64-bit ID and keep it with the same object. Distances are in meters from the front bumper and left of center. Relative speed is in m/s. A closing target has negative relative speed.
+
+Return `None` while you're waiting for more frames. Return `[]` only when the radar actually finished a scan with no targets. Those are two very different things. Don't keep sending the last scan after the sensor stops talking.
+
+ZeroG runs the decoder separately. It accepts up to 128 tracks and faults if it goes 200 ms without a fresh result. It only selects one decoder per vehicle and leaves active factory radar alone. It doesn't add a CAN bus, power the sensor, send setup messages or change Panda. A bad track can affect braking and acceleration. Test dropped frames, stale data, missing hardware, multiple targets and the module disabled.
+
+[Read the decoder interface and checks](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/software/zerog_radar.py).
+
+## My code is already in a branch
+
+Leave your code where it is. Fork the [example ZeroG repo](https://github.com/firestar5683/ZeroG) and keep the latest `catalog.py`. In a separate StarPilot checkout, check out the release you want people to install on. Fetch your feature branch there too. Leave the release checked out.
+
+From your ZeroG repo, run this with your module ID, branch and vehicle.
+
+```sh
+python3 catalog.py --starpilot ../StarPilot --system MODULE_ID --from FEATURE_BRANCH --platform PLATFORM_ID
+```
+
+For a UI change, leave off `--platform PLATFORM_ID`. For multiple cars, repeat it. Add `--dashcam` only if all the cars you listed should be in Dashcam Mode.
+
+That finds where your branch split off, applies the changes to the release and writes `modules/MODULE_ID` and `zerog.json`. It leaves your branch alone. It only sees commits, so commit your changes first. If you already have that folder, it stops before overwriting anything.
+
+Read the diff. The name, description and author come from the last commit. Fix those in `module.json`, add your toggles and run `python3 catalog.py --starpilot ../StarPilot` again. Nothing gets pushed for you.
+
+You still need to [try it on the comma](#will-it-work-with-other-modules). A package passing the catalog check doesn't tell you how a car will drive. If you changed Panda or need to put several branches together, use [pack-port](#put-the-port-together).
 
 ## What about an actual port or a Panda change?
 
@@ -202,6 +262,21 @@ A port can carry JSON and CSV data with its vehicle code, plus TOML. Use `opendb
 
 Add `--system` to the same `pack-port` command. You can put the car, its messages, shared libraries, parameters, manager, services and UI in one package. You still only upload the files you changed. The comma builds the rest from its copy of StarPilot. You get 32 MiB for a system package, including the pictures.
 
+### Will it work with other modules?
+
+You don't have to put everything in one repo. You can install more than one System module, and a vehicle port can stay installed alongside them.
+
+Start with a clean copy of the StarPilot commit you're building for. If you start with the files on your comma, you might ship somebody else's mod with yours. Do everyone a favor and leave the rest of the file alone. Running a formatter over the whole thing makes a two-line change a pain to merge.
+
+ZeroG tries to merge edits to the same file. If both modules change the same line differently, it stops and tells you which file to look at. Different keys in a JSON object can merge even when the file is all one line. Two edits to the same list need to agree.
+
+1. Try your module by itself on a parked bench. Check that each switch actually does something.
+2. Install the other module, restart and try both. Do it in the other order too.
+3. Turn yours off. After the rebuild and restart, the other one should still work. Check its settings too.
+4. If you changed Panda, check every board you support. The finished build still has to match the firmware hashes. If both packages need different firmware for the same board, build and test a combined version before you share it.
+
+Use `depends` if a module needs a specific version of another package in your repo. Use `conflicts` for combinations you know won't work. Sharing a filename alone is fine.
+
 ### What if I only changed the UI?
 
 Leave off `--platform` and `--dashcam`. Keep `--system`. You don't have to pick a car just to change a menu. Galaxy still asks for full system access. If all you want is a color change, [StarBoard](#make-a-starboard-theme) is a lot quicker.
@@ -253,6 +328,8 @@ Try it on a bench. Connect directly to Galaxy and leave at least 6 GiB free. Kee
 If you hit something ZeroG can't do, open a ticket in [Discord](https://firestar.link/discord). Tell us what you tried, which version and commit you're on, what stopped it and how we can reproduce it. Leave private code and device details out.
 
 ## What if it won't start?
+
+Restart while parked. If the first startup didn't finish, ZeroG checks the last working build. If it's still valid, its modules come back together with their saved settings. A module you just added stays off. If the backup can't be used, StarPilot goes back to the original vehicle software.
 
 Try **Safe Mode** on the error screen. When you exit Safe Mode, everything stays off. Turn your packages back on one at a time. If a source went missing, add it again. You can still uninstall what you downloaded.
 
