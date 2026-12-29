@@ -5,7 +5,7 @@
     {
       "id": "mr76",
       "name": "Nanoradar MR76",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "author": "droobah",
       "description": "Adds a Nanoradar MR76 77 GHz radar to a 2018–2021 Chevrolet Bolt with no factory radar. Starts in Passive, which checks the radar without affecting driving.",
       "experimental": true,
@@ -18,6 +18,9 @@
         "firmware": {}
       },
       "notes": "Experimental and not yet driven. Needs an MR76 wired to a free CAN bus. In Active, losing the radar disengages StarPilot; there is no switch to vision. Change settings while parked, then restart.",
+      "pictures": [
+        "pictures/mr76.png"
+      ],
       "settings": [
         {
           "id": "mode",
@@ -128,6 +131,11 @@
         }
       ],
       "files": [
+        {
+          "path": "pictures/mr76.png",
+          "size": 21993,
+          "sha256": "17495aa518cc62454d451423f9893cb46e68c8a9af754818e00ca1d61ddc9ed2"
+        },
         {
           "path": "radar/protocol.py",
           "size": 2995,
