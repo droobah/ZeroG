@@ -50,7 +50,7 @@ For an external port, check out the exact StarPilot commit you built it for. Thi
 
 ## Try it before you post it
 
-Park, open **Galaxy → ZeroG Store → Sources**, pick GitHub or GitLab and type `your-username/main`. If your repo is named something else, use `your-username/repo-name@main`. Use your actual branch name. The repo has to be public.
+Park, open **Galaxy → ZeroG → Sources**, pick GitHub or GitLab and type `your-username/main`. If your repo is named something else, use `your-username/repo-name@main`. Use your actual branch name. The repo has to be public.
 
 Open your module. Check the owner, the files and the version. Install it, disable it and make sure you get your old sound back. If somebody else forks your repo they can leave your name in the author field. Check who's actually hosting it before you install anything.
 
@@ -92,7 +92,7 @@ Keep separate things separate. Somebody might actually like your theme and hate 
 
 Keep [files/theme.json](modules/starboard/files/theme.json) identical to the first style with the `name` field removed. That's what an older version of ZeroG will use. Run `python3 catalog.py` again.
 
-Install it and open **Galaxy → Settings → ZeroG**. Choose a style, then try mixing in another road color. **Leave unchanged** lets the next layer underneath show through. Bigger priority numbers win. If two are the same, the one you installed last wins. Turn everything off and your original layout and colors should still be there.
+Once you install StarBoard, open **Galaxy → ZeroG → Installed** and tap **Settings** on its card. Choose a style, then try mixing in another road color. **Leave unchanged** lets the next layer underneath show through. Bigger priority numbers win. If two are the same, the one you installed last wins. Turn everything off and your original layout and colors should still be there.
 
 ## What if my module needs another module?
 
@@ -102,7 +102,7 @@ Put `depends` in `module.json` with the other module's ID as the key and the exa
 
 If you're putting five things in one module, somebody's going to want two of them. Give people a switch for each thing they can use on its own. If two features have to work together, say why.
 
-Keep your controls together under **Galaxy → Settings → ZeroG → your module**. For a bigger project, put related switches next to each other. Make it clear which ones need a restart. Try one switch at a time and make sure turning one off leaves the others alone.
+Keep your controls in your module's own section. People get there by tapping **Settings** on its card in **ZeroG → Installed**. For a bigger project, put related switches next to each other. Make it clear which ones need a restart. Try one switch at a time and make sure turning one off leaves the others alone.
 
 Module settings show up in route logs. Don't put passwords, tokens or personal info in them. If somebody reports a slowdown, compare the same setup with your module on and off. A theme shares the UI process, so the UI's CPU usage alone won't tell you what your theme costs.
 
@@ -242,7 +242,7 @@ Panda puts the StarPilot commit in the firmware. Even if all we changed was the 
 
 If your branch includes tests, add `--runtime-only` to the `export` command. Check the `developmentOnly` list it prints. Tests, diagnostic tools, docs and editor files stay in your repo. Run them there. The comma runs StarPilot's own safety checks.
 
-Run `stage` first. Check the merged files, especially if you started on an older branch. Make sure the functions you import still exist, your message fields have their own numbers and manager still confirms a successful startup. Keep your switches in **Settings → ZeroG**.
+Run `stage` first. Check the merged files, especially if you started on an older branch. Make sure the functions you import still exist, your message fields have their own numbers and manager still confirms a successful startup. Put your switches in your module's settings.
 
 Use `--profile` for each board if you changed Panda or a header shared with Panda. If the car needs a different bus on some hardware, [check the system package rules](#what-if-the-same-car-uses-two-different-buses). [Check the source rules here](https://github.com/StarPilotHQ/StarPilot/blob/testing/openpilot/starpilot/software/zerog_system.py). The launcher, updater, recovery code, Panda transport and bootloader stay with StarPilot.
 
